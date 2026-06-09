@@ -24,15 +24,22 @@ class Aria2Wrapper:
         except Exception as e:
             log.warning(f"Failed to connect to Aria2c (this is normal during build/test without the aria2 container): {e}")
 
-    def add_download(self, url, dir="/downloads"):
-        if not self.api:
-            return None
+    def add_download(self, url: str, options=None):
+        if options is None:
+            options = {}
+            
         try:
-            download = self.api.add_magnet(url, {"dir": dir}) if url.startswith("magnet:") else self.api.add_uris([url], {"dir": dir})
+            if url.startswith("magnet:"):
+                download = self.api.add_magnet(url, options=options)
+            elif url.endswith(".torrent"):
+                download = self.api.add_torrent(url, options=options)
+            else:
+                download = self.api.add_uris([url], options=options)
+                
             log.info(f"Added download: {url} -> {download.gid}")
             return download
         except Exception as e:
-            log.error(f"Error adding download: {e}")
+            log.error(f"Failed to add download: {e}")
             return None
             
     def get_download(self, gid):

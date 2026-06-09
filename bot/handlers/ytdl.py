@@ -64,10 +64,16 @@ async def ytdl_cmd(client: Client, message: Message):
                 await msg.edit_text(msg_text, reply_markup=reply_markup)
             else:
                 await msg.edit_text(f"❌ Upload failed for: `{task.name}`")
+                
+            from bot.utils.cleanup import clean_target
+            clean_target(task.file_path)
             break
             
         elif task.is_failed:
             await msg.edit_text(f"❌ Download failed: `{task.error_message}`")
+            from bot.utils.cleanup import clean_target
+            if task.file_path:
+                clean_target(task.file_path)
             break
             
         else:

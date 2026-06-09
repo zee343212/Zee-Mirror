@@ -13,13 +13,24 @@ from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 @Client.on_message(filters.command("mirror") & filters.private)
 async def mirror_cmd(client: Client, message: Message):
     if len(message.command) < 2:
-        await message.reply_text("Usage: /mirror [url]")
+        await message.reply_text("Usage: /mirror [url] [--zip] [--unzip]")
         return
 
-    url = message.command[1]
+    args = message.text.split()
+    url = args[1]
+    
+    do_zip = "--zip" in args
+    do_unzip = "--unzip" in args
+    
+    options = {}
+    if "--select" in args:
+        idx = args.index("--select")
+        if idx + 1 < len(args):
+            options['select-file'] = args[idx+1]
+
     msg = await message.reply_text(f"**Adding to Queue:** `{url}`")
     
-    download = aria2.add_download(url)
+    download = aria2.add_download(url, options=options)
     if not download:
         await msg.edit_text("❌ Failed to add download to Aria2c.")
         return
@@ -36,6 +47,24 @@ async def mirror_cmd(client: Client, message: Message):
         if dl.is_complete:
             upload_start_time = time.time()
             
+            file_path = os.path.join(dl.dir, dl.name)
+            
+            if do_zip:
+                await msg.edit_text("🗜 Zipping file/folder...")
+                from bot.utils.archive import create_zip
+                zipped_path = await create_zip(file_path)
+                if zipped_path:
+                    file_path = zipped_path
+                    dl.name = os.path.basename(file_path)
+                    
+            elif do_unzip:
+                await msg.edit_text("📂 Extracting archive...")
+                from bot.utils.archive import extract_archive
+                extracted_path = await extract_archive(file_path)
+                if extracted_path:
+                    file_path = extracted_path
+                    dl.name = os.path.basename(file_path)
+            
             initial_upload_text = format_rclone_status(dl.name, 0.0, "0B/s", "0B", dl.total_length_string(), "~", upload_start_time)
             await msg.edit_text(initial_upload_text)
             
@@ -49,7 +78,6 @@ async def mirror_cmd(client: Client, message: Message):
                     except Exception:
                         pass
             
-            file_path = os.path.join(dl.dir, dl.name)
             success = await rclone.upload(file_path, RCLONE_DESTINATION, progress_callback=rclone_progress)
             
             if success:
@@ -72,10 +100,21 @@ async def mirror_cmd(client: Client, message: Message):
                 await msg.edit_text(msg_text, reply_markup=reply_markup)
             else:
                 await msg.edit_text(f"❌ Upload failed for: `{dl.name}`")
+                
+            from bot.utils.cleanup import clean_target
+            clean_target(file_path)
+            try:
+                dl.remove(force=True, files=True)
+            except:
+                pass
             break
             
         elif dl.has_failed:
             await msg.edit_text(f"❌ Download failed: `{dl.error_message}`")
+            try:
+                dl.remove(force=True, files=True)
+            except:
+                pass
             break
             
         else:
