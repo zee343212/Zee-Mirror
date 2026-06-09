@@ -67,4 +67,46 @@ class RcloneWrapper:
             log.error(f"Rclone link exception: {e}")
             return None
 
+    async def clone(self, source_path, destination, progress_callback=None):
+        cmd = [
+            "rclone", "copy",
+            "--config", self.config_path,
+            source_path, destination,
+            "--drive-server-side-across-configs",
+            "--stats", "3s",
+            "--stats-one-line"
+        ]
+        try:
+            process = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.STDOUT
+            )
+            
+            if progress_callback:
+                import re
+                stats_pattern = re.compile(r'(?P<uploaded>[\d.]+\s[A-Za-z]+)\s/\s(?P<total>[\d.]+\s[A-Za-z]+),\s(?P<percentage>[\d]+)%,\s(?P<speed>[\d.]+\s[A-Za-z]+/s),\sETA\s(?P<eta>[\w\d\s]+)')
+                
+                while True:
+                    line = await process.stdout.readline()
+                    if not line:
+                        break
+                    
+                    decoded_line = line.decode('utf-8').strip()
+                    match = stats_pattern.search(decoded_line)
+                    if match:
+                        percentage = float(match.group('percentage'))
+                        speed = match.group('speed')
+                        uploaded = match.group('uploaded')
+                        total = match.group('total')
+                        eta = match.group('eta')
+                        await progress_callback(percentage, speed, uploaded, total, eta)
+            
+            await process.wait()
+            return process.returncode == 0
+            
+        except Exception as e:
+            log.error(f"Rclone clone error: {e}")
+            return False
+
 rclone = RcloneWrapper()
