@@ -8,3 +8,4 @@ alembic>=1.12.1
 redis>=5.0.1
 loguru>=0.7.2
 python-dotenv>=1.0.0
+myjdapi>=1.1.8

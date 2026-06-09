@@ -16,3 +16,7 @@ ARIA2C_PORT = int(os.getenv("ARIA2C_PORT", "6800"))
 
 RCLONE_CONFIG_FILE = os.getenv("RCLONE_CONFIG_FILE", "/app/rclone.conf")
 RCLONE_DESTINATION = os.getenv("RCLONE_DESTINATION", "gdrive:")
+
+JD_EMAIL = os.getenv("JD_EMAIL", "")
+JD_PASSWORD = os.getenv("JD_PASSWORD", "")
+JD_DEVICENAME = os.getenv("JD_DEVICENAME", "ZeeMirror")

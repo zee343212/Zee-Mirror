@@ -31,8 +31,11 @@ class MirrorBot(Client):
         from pyrogram.types import BotCommand
         await self.set_bot_commands([
             BotCommand("start", "Start the bot"),
-            BotCommand("mirror", "Mirror a direct link or magnet via Aria2c"),
+            BotCommand("mirror", "Mirror link or magnet (--zip|--unzip|--select)"),
             BotCommand("ytdl", "Download a media link using yt-dlp"),
+            BotCommand("leech", "Download and upload directly to Telegram"),
+            BotCommand("clone", "Clone a GDrive folder/file (Server-side)"),
+            BotCommand("jd", "Download using JDownloader2 engine"),
             BotCommand("status", "Check active downloads"),
             BotCommand("cancel", "Cancel an active download")
         ])

@@ -1,0 +1,23 @@
+from pyrogram import Client, filters
+from pyrogram.types import Message
+from bot.utils.jd2 import jd2
+
+@Client.on_message(filters.command("jd") & filters.private)
+async def jd2_cmd(client: Client, message: Message):
+    if len(message.command) < 2:
+        await message.reply_text("Usage: /jd [url]")
+        return
+        
+    if not jd2.connected:
+        if not jd2.connect():
+            await message.reply_text("❌ JDownloader2 is not configured or failed to connect. Check your `JD_EMAIL` and `JD_PASSWORD` in `.env`.")
+            return
+
+    url = message.command[1]
+    msg = await message.reply_text(f"⏳ Sending `{url}` to JDownloader2...")
+    
+    success = jd2.add_links(url)
+    if success:
+        await msg.edit_text(f"✅ Link sent to JDownloader2 LinkGrabber!\n\n💡 _Because JD2 requires captcha solving and link parsing, you must check your MyJDownloader Web Interface for progress and to accept any captchas._")
+    else:
+        await msg.edit_text("❌ Failed to send link to JDownloader2.")
