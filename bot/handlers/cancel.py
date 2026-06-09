@@ -1,0 +1,25 @@
+from pyrogram import Client, filters
+from pyrogram.types import Message
+from bot.utils.aria2 import aria2
+
+@Client.on_message(filters.command("cancel") & filters.private)
+async def cancel_cmd(client: Client, message: Message):
+    if len(message.command) < 2:
+        await message.reply_text("Usage: /cancel [gid]")
+        return
+        
+    gid = message.command[1]
+    
+    if not aria2.api:
+        await message.reply_text("Aria2c RPC is not connected.")
+        return
+        
+    try:
+        download = aria2.get_download(gid)
+        if download:
+            aria2.api.remove([download], force=True)
+            await message.reply_text(f"✅ Task `{gid}` has been successfully cancelled.")
+        else:
+            await message.reply_text(f"❌ Task `{gid}` not found or already completed.")
+    except Exception as e:
+        await message.reply_text(f"❌ Failed to cancel task `{gid}`: {e}")

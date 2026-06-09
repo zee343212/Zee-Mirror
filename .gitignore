@@ -17,6 +17,7 @@ bot.log
 config/rclone.conf
 config/cookies.txt
 .env
+repomix-output.xml
 
 # Pyrogram session files
 *.session
