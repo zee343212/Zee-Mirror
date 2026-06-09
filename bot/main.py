@@ -56,5 +56,8 @@ if __name__ == "__main__":
         log.error("Missing BOT_TOKEN, API_ID, or API_HASH. Please check your .env file.")
         log.info("Skipping bot start due to missing credentials.")
     else:
+        from bot.config import OWNER_ID
+        if OWNER_ID == 0:
+            log.warning("OWNER_ID is not set! Admin commands will not work and no one will have authorization by default.")
         app = MirrorBot()
         app.run()

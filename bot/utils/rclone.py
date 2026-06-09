@@ -22,7 +22,6 @@ class RcloneWrapper:
                 stderr=asyncio.subprocess.STDOUT
             )
             
-            # Example output: 9.387MiB / 100.000MiB, 9%, 1.234MiB/s, ETA 1m13s
             pattern = re.compile(r"([\d.]+[A-Za-z]+)\s*/\s*([\d.]+[A-Za-z]+),\s*([\d.]+)%,\s*([\d.]+[A-Za-z]+/s),\s*ETA\s*(.+)")
             
             while True:

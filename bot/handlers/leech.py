@@ -21,7 +21,10 @@ def format_telegram_status(name, percentage, speed, uploaded, total, eta, start_
     )
     return text
 
+from bot.utils.auth import authorized_only
+
 @Client.on_message(filters.command("leech") & filters.private)
+@authorized_only
 async def leech_cmd(client: Client, message: Message):
     if len(message.command) < 2:
         await message.reply_text("Usage: /leech [url]")

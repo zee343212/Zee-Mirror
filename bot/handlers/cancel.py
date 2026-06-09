@@ -2,7 +2,10 @@ from pyrogram import Client, filters
 from pyrogram.types import Message
 from bot.utils.aria2 import aria2
 
+from bot.utils.auth import authorized_only
+
 @Client.on_message(filters.command("cancel") & filters.private)
+@authorized_only
 async def cancel_cmd(client: Client, message: Message):
     if len(message.command) < 2:
         await message.reply_text("Usage: /cancel [gid]")

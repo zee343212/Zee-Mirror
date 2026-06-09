@@ -10,7 +10,10 @@ from bot.utils.logger import log
 from bot.utils.formatters import format_aria2_status, format_rclone_status, get_time_elapsed
 from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 
+from bot.utils.auth import authorized_only
+
 @Client.on_message(filters.command("mirror") & filters.private)
+@authorized_only
 async def mirror_cmd(client: Client, message: Message):
     if len(message.command) < 2:
         await message.reply_text("Usage: /mirror [url] [--zip] [--unzip]")

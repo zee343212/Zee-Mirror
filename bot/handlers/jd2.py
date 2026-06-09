@@ -2,7 +2,10 @@ from pyrogram import Client, filters
 from pyrogram.types import Message
 from bot.utils.jd2 import jd2
 
+from bot.utils.auth import authorized_only
+
 @Client.on_message(filters.command("jd") & filters.private)
+@authorized_only
 async def jd2_cmd(client: Client, message: Message):
     if len(message.command) < 2:
         await message.reply_text("Usage: /jd [url]")
