@@ -1,0 +1,45 @@
+version: '3.8'
+
+services:
+  bot:
+    build: .
+    container_name: zee_mirror_bot
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - .:/app
+      - ./downloads:/downloads
+      - ./config:/app/config
+      - ./data:/app/data
+    depends_on:
+      - redis
+      - aria2c
+
+  redis:
+    image: redis:7-alpine
+    container_name: zee_mirror_redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+
+  aria2c:
+    image: p3terx/aria2-pro
+    container_name: zee_mirror_aria2c
+    restart: unless-stopped
+    environment:
+      - RPC_SECRET=${ARIA2C_SECRET:-your_aria2_secret_here}
+      - RPC_PORT=6800
+      - LISTEN_PORT=6888
+    ports:
+      - "6800:6800"
+      - "6888:6888"
+      - "6888:6888/udp"
+    volumes:
+      - ./aria2_config:/config
+      - ./downloads:/downloads
+
+volumes:
+  redis_data:

@@ -1,0 +1,26 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual Environments
+venv/
+env/
+.env
+
+# Downloads & Temp files
+downloads/
+data/
+bot.log
+
+# Configurations & Secrets
+config/rclone.conf
+config/cookies.txt
+.env
+
+# Pyrogram session files
+*.session
+*.session-journal
+
+# Database
+bot.db

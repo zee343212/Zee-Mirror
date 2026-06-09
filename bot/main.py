@@ -1,0 +1,57 @@
+import os
+import redis.asyncio as aioredis
+from pyrogram import Client
+from bot.config import BOT_TOKEN, API_ID, API_HASH, REDIS_URL
+from bot.utils.logger import log
+
+class MirrorBot(Client):
+    def __init__(self):
+        super().__init__(
+            "zee_mirror",
+            api_id=API_ID,
+            api_hash=API_HASH,
+            bot_token=BOT_TOKEN,
+            plugins=dict(root="bot.handlers"),
+            workdir="/app/data" if os.path.exists("/app/data") else "./data"
+        )
+        self.redis = None
+
+    async def start(self):
+        log.info("Starting Redis connection...")
+        try:
+            self.redis = await aioredis.from_url(REDIS_URL, decode_responses=True)
+            await self.redis.ping()
+            log.info("Connected to Redis successfully.")
+        except Exception as e:
+            log.warning(f"Failed to connect to Redis (normal during local test without Redis running): {e}")
+
+        log.info("Starting Pyrogram Client...")
+        await super().start()
+        
+        from pyrogram.types import BotCommand
+        await self.set_bot_commands([
+            BotCommand("start", "Start the bot"),
+            BotCommand("mirror", "Mirror a direct link or magnet via Aria2c"),
+            BotCommand("ytdl", "Download a media link using yt-dlp"),
+            BotCommand("status", "Check active downloads"),
+            BotCommand("cancel", "Cancel an active download")
+        ])
+        log.info("Bot commands menu updated.")
+        
+        me = await self.get_me()
+        log.info(f"Bot started as @{me.username}")
+
+    async def stop(self, *args):
+        log.info("Stopping Pyrogram Client...")
+        await super().stop()
+        if self.redis:
+            await self.redis.close()
+            log.info("Redis connection closed.")
+
+if __name__ == "__main__":
+    if not BOT_TOKEN or not API_ID or not API_HASH:
+        log.error("Missing BOT_TOKEN, API_ID, or API_HASH. Please check your .env file.")
+        log.info("Skipping bot start due to missing credentials.")
+    else:
+        app = MirrorBot()
+        app.run()
