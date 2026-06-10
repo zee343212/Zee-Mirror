@@ -1,9 +1,8 @@
 import asyncio
 import os
 import re
-from typing import Callable, Optional
-from bot.utils.logger import log
 
+from bot.utils.logger import log
 
 RCLONE_TIMEOUT = int(os.getenv("RCLONE_TIMEOUT", "1800"))
 
@@ -50,7 +49,11 @@ class RcloneWrapper:
             log.error(f"Rclone error: {e}")
             return False
 
-    async def _run_with_timeout(self, cmd, progress_callback=None, cancel_event=None, on_process_started=None, timeout=RCLONE_TIMEOUT):
+    async def _run_with_timeout(
+        self, cmd, progress_callback=None,
+        cancel_event=None, on_process_started=None,
+        timeout=RCLONE_TIMEOUT,
+    ):
         try:
             process = await asyncio.create_subprocess_exec(
                 *cmd,
@@ -60,8 +63,11 @@ class RcloneWrapper:
             if on_process_started:
                 on_process_started(process)
 
-            stats_pattern = re.compile(r"([\d.]+[A-Za-z]+)\s*/\s*([\d.]+[A-Za-z]+),\s*([\d.]+)%,\s*([\d.]+[A-Za-z]+/s),\s*ETA\s*(.+)")
-            done, pending = set(), {process}
+            stats_pattern = re.compile(
+                r"([\d.]+[A-Za-z]+)\s*/\s*([\d.]+[A-Za-z]+),\s*"
+                r"([\d.]+)%,\s*([\d.]+[A-Za-z]+/s),\s*ETA\s*(.+)"
+            )
+            pending = {process}
 
             while pending:
                 if cancel_event and cancel_event.is_set():
@@ -98,7 +104,11 @@ class RcloneWrapper:
             log.error(f"Rclone error: {e}")
             return False
 
-    async def upload(self, source_path, destination="gdrive:", progress_callback=None, cancel_event=None, on_process_started=None):
+    async def upload(
+        self, source_path, destination="gdrive:",
+        progress_callback=None, cancel_event=None,
+        on_process_started=None,
+    ):
         cmd = [
             "rclone", "copy",
             "--config", self.config_path,

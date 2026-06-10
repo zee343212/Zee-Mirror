@@ -1,8 +1,9 @@
 import re
+
 import aria2p
+
 from bot.config import ARIA2C_HOST, ARIA2C_PORT, ARIA2C_SECRET
 from bot.utils.logger import log
-
 
 URL_REGEX = re.compile(
     r'^(https?://|magnet:\?|torrent:)',
@@ -34,7 +35,11 @@ class Aria2Wrapper:
             )
             log.info("Connected to Aria2c RPC.")
         except Exception as e:
-            log.warning(f"Failed to connect to Aria2c (this is normal during build/test without the aria2 container): {e}")
+            log.warning(
+                "Failed to connect to Aria2c "
+                "(this is normal during build/test without the aria2 container): "
+                f"{e}"
+            )
 
     def add_download(self, url: str, options=None):
         if options is None:

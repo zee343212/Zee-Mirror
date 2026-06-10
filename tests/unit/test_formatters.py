@@ -1,8 +1,9 @@
 import time
+
 from bot.utils.formatters import (
     create_progress_bar,
-    get_time_elapsed,
     get_readable_file_size,
+    get_time_elapsed,
 )
 
 

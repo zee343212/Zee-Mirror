@@ -1,18 +1,20 @@
 import myjdapi
-from bot.config import JD_EMAIL, JD_PASSWORD, JD_DEVICENAME
+
+from bot.config import JD_DEVICENAME, JD_EMAIL, JD_PASSWORD
 from bot.utils.logger import log
+
 
 class JD2Wrapper:
     def __init__(self):
         self.jd = myjdapi.Myjdapi()
         self.device = None
         self.connected = False
-        
+
     def connect(self):
         if not JD_EMAIL or not JD_PASSWORD:
             log.warning("JDownloader2 credentials not set in config.")
             return False
-            
+
         try:
             self.jd.connect(JD_EMAIL, JD_PASSWORD)
             self.jd.update_devices()

@@ -1,9 +1,10 @@
-import yt_dlp
 import os
-import uuid
-import time
-from bot.utils.logger import log
 import re
+import time
+import uuid
+
+import yt_dlp
+
 
 class YtDlpTask:
     def __init__(self, url):
@@ -48,7 +49,7 @@ def extract_and_download(task: YtDlpTask):
                 task.eta_str = strip_ansi(d['_eta_str']).strip()
             if 'filename' in d:
                 task.name = os.path.basename(d['filename'])
-                
+
         elif d['status'] == 'finished':
             task.status = "Processing"
             task.progress_percentage = 100.0
@@ -61,27 +62,27 @@ def extract_and_download(task: YtDlpTask):
         'no_color': True,
         'progress_hooks': [progress_hook]
     }
-    
+
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(task.url, download=True)
-            
+
             final_filename = ydl.prepare_filename(info)
             if 'requested_downloads' in info and len(info['requested_downloads']) > 0:
                 final_filename = info['requested_downloads'][0]['filepath']
             elif 'filepath' in info:
                 final_filename = info['filepath']
-                
+
             task.file_path = final_filename
             task.name = os.path.basename(final_filename)
-            
+
             from bot.utils.formatters import get_readable_file_size
             if os.path.exists(task.file_path):
                 task.total_str = get_readable_file_size(os.path.getsize(task.file_path))
-                
+
             task.status = "Completed"
             task.is_complete = True
-            
+
     except Exception as e:
         task.is_failed = True
         task.error_message = str(e)

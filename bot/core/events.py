@@ -1,6 +1,6 @@
 import asyncio
-from typing import Any, Callable, Dict, List
 from enum import Enum
+from typing import Callable, Dict, List
 
 
 class EventType(Enum):

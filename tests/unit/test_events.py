@@ -1,5 +1,6 @@
 import pytest
-from bot.core.events import EventBus, Event, EventType
+
+from bot.core.events import Event, EventBus, EventType
 
 
 @pytest.fixture

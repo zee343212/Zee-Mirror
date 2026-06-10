@@ -1,7 +1,8 @@
 from pyrogram import Client, filters
 from pyrogram.types import Message
-from bot.database.session import get_db
+
 from bot.database.models import User
+from bot.database.session import get_db
 from bot.utils.logger import log
 
 

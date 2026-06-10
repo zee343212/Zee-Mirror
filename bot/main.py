@@ -1,8 +1,11 @@
 import os
+
 import redis.asyncio as aioredis
 from pyrogram import Client
-from bot.config import BOT_TOKEN, API_ID, API_HASH, REDIS_URL
+
+from bot.config import API_HASH, API_ID, BOT_TOKEN, REDIS_URL
 from bot.utils.logger import log
+
 
 class MirrorBot(Client):
     def __init__(self):
@@ -27,8 +30,8 @@ class MirrorBot(Client):
 
         log.info("Running database migrations...")
         try:
-            from alembic.config import Config as AlembicConfig
             from alembic.command import upgrade as alembic_upgrade
+            from alembic.config import Config as AlembicConfig
             alembic_cfg = AlembicConfig("alembic.ini")
             alembic_upgrade(alembic_cfg, "head")
             log.info("Database migrations up to date.")
@@ -37,11 +40,11 @@ class MirrorBot(Client):
 
         log.info("Starting Pyrogram Client...")
         await super().start()
-        
+
         from bot.core.task_manager import task_manager
         await task_manager.start_updater()
         log.info("TaskManager updater started.")
-        
+
         from pyrogram.types import BotCommand
         await self.set_bot_commands([
             BotCommand("start", "Start the bot"),
@@ -54,7 +57,7 @@ class MirrorBot(Client):
             BotCommand("cancel", "Cancel an active download")
         ])
         log.info("Bot commands menu updated.")
-        
+
         me = await self.get_me()
         log.info(f"Bot started as @{me.username}")
 
@@ -72,6 +75,9 @@ if __name__ == "__main__":
     else:
         from bot.config import OWNER_ID
         if OWNER_ID == 0:
-            log.warning("OWNER_ID is not set! Admin commands will not work and no one will have authorization by default.")
+            log.warning(
+                "OWNER_ID is not set! Admin commands will not work "
+                "and no one will have authorization by default."
+            )
         app = MirrorBot()
         app.run()

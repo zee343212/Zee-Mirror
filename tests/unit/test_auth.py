@@ -1,5 +1,7 @@
-import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+
 from bot.utils.auth import authorized_only
 
 
@@ -31,7 +33,6 @@ async def test_authorized_only_owner(mock_get_db, mock_client, mock_message):
 async def test_authorized_only_denied(mock_get_db, mock_client, mock_message):
     with patch("bot.utils.auth.OWNER_ID", 99999):
         mock_db = MagicMock()
-        mock_query = MagicMock()
         mock_filter = MagicMock()
         mock_db.query.return_value.filter.return_value = mock_filter
         mock_filter.first.return_value = None

@@ -1,9 +1,8 @@
 import asyncio
 import os
-import uuid
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional
 from enum import Enum
+from typing import Dict
 
 from bot.database.models import Task as TaskModel
 from bot.database.session import SessionLocal
@@ -158,7 +157,13 @@ class TaskManager:
                 if t.progress_text:
                     text += f"{t.progress_text}\n\n"
                 else:
-                    text += f"**Task:** `{t.name or t.url}`\n**Status:** {t.status.value.upper()}\n**Progress:** {t.progress}\n**ID:** `{t.task_id}`\n\n/cancel {t.task_id}\n\n"
+                    text += (
+                        f"**Task:** `{t.name or t.url}`\n"
+                        f"**Status:** {t.status.value.upper()}\n"
+                        f"**Progress:** {t.progress}\n"
+                        f"**ID:** `{t.task_id}`\n\n"
+                        f"/cancel {t.task_id}\n\n"
+                    )
 
         return text if has_tasks else "No active tasks."
 

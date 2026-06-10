@@ -1,21 +1,20 @@
+import asyncio
 import os
 import time
-import asyncio
 import uuid
 from dataclasses import dataclass
 from typing import Optional
 
-from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
-from bot.core.task_manager import task_manager, Task, TaskStatus
+from bot.config import RCLONE_DESTINATION
 from bot.core.progress import RcloneProgressReporter, TelegramUploadProgress
+from bot.core.task_manager import Task, TaskStatus, task_manager
 from bot.utils.aria2 import aria2
+from bot.utils.cleanup import clean_target
+from bot.utils.formatters import get_readable_file_size, get_time_elapsed
 from bot.utils.rclone import rclone
 from bot.utils.ytdlp import YtDlpTask, extract_and_download
-from bot.utils.formatters import get_time_elapsed, get_readable_file_size
-from bot.config import RCLONE_DESTINATION
-from bot.utils.logger import log
-from bot.utils.cleanup import clean_target
 
 
 @dataclass
@@ -115,7 +114,11 @@ class TaskExecutor:
                     upload_start_time = time.time()
                     part_name = os.path.basename(part)
                     from bot.handlers.leech import format_telegram_status
-                    initial_upload_text = format_telegram_status(part_name, 0.0, "0B/s", "0B", get_readable_file_size(os.path.getsize(part)), "~", upload_start_time)
+                    initial_upload_text = format_telegram_status(
+                        part_name, 0.0, "0B/s", "0B",
+                        get_readable_file_size(os.path.getsize(part)),
+                        "~", upload_start_time,
+                    )
                     await task_manager.update_task_progress(task.task_id, initial_upload_text)
 
                     tracker = TelegramUploadProgress(task, task_manager, part_name, upload_start_time)
@@ -144,7 +147,12 @@ class TaskExecutor:
                     pass
                 task_manager.remove_task(task.task_id)
 
-                msg = f"✅ **Successfully Leeched!**\n**Name:** `{download.name}`\n**Size:** `{download.total_length_string()}`\n**Elapsed:** `{elapsed}`"
+                msg = (
+                    f"✅ **Successfully Leeched!**\n"
+                    f"**Name:** `{download.name}`\n"
+                    f"**Size:** `{download.total_length_string()}`\n"
+                    f"**Elapsed:** `{elapsed}`"
+                )
                 return TaskResult(success=True, message=msg)
 
             return result
@@ -185,14 +193,19 @@ class TaskExecutor:
                     return TaskResult(success=False, message=f"❌ Task cancelled: `{url}`")
 
                 if ytdl_task.is_complete:
-                    upload_result = await TaskExecutor._upload_ytdl_file(tm_task, ytdl_task, client, chat_id, start_time)
+                    upload_result = await TaskExecutor._upload_ytdl_file(
+                        tm_task, ytdl_task, client, chat_id, start_time,
+                    )
                     return upload_result
 
                 if ytdl_task.is_failed:
                     if ytdl_task.file_path:
                         clean_target(ytdl_task.file_path)
                     task_manager.remove_task(task_id)
-                    return TaskResult(success=False, message=f"❌ Download failed for `{ytdl_task.name}`: `{ytdl_task.error_message}`")
+                    return TaskResult(
+                        success=False,
+                        message=f"❌ Download failed for `{ytdl_task.name}`: `{ytdl_task.error_message}`",
+                    )
 
                 from bot.utils.formatters import format_ytdl_status
                 text = format_ytdl_status(ytdl_task)
@@ -230,14 +243,23 @@ class TaskExecutor:
 
             upload_start_time = time.time()
             reporter = RcloneProgressReporter(tm_task, task_manager, name, upload_start_time)
-            initial_text = f"**Uploading:** `{name}`\n[□□□□□□□□□□] 0.0%\n**Processed:** 0B/~\n**Size:** ~\n**Speed:** 0B/s\n**ETA:** ~\n\n/cancel {task_id}"
+            initial_text = (
+                f"**Uploading:** `{name}`\n[□□□□□□□□□□] 0.0%\n"
+                f"**Processed:** 0B/~\n**Size:** ~\n**Speed:** 0B/s\n"
+                f"**ETA:** ~\n\n/cancel {task_id}"
+            )
             await task_manager.update_task_progress(task_id, initial_text)
 
             def on_process(proc):
                 task_manager.register_process(task_id, proc)
 
             dest_path = f"{RCLONE_DESTINATION.rstrip('/')}/{name}"
-            success = await rclone.clone(src_path, dest_path, progress_callback=reporter, cancel_event=tm_task.cancel_event, on_process_started=on_process)
+            success = await rclone.clone(
+                src_path, dest_path,
+                progress_callback=reporter,
+                cancel_event=tm_task.cancel_event,
+                on_process_started=on_process,
+            )
 
             if tm_task.cancel_event.is_set():
                 task_manager.remove_task(task_id)
@@ -301,7 +323,12 @@ class TaskExecutor:
         def on_process(proc):
             task_manager.register_process(task.task_id, proc)
 
-        success = await rclone.upload(file_path, RCLONE_DESTINATION, progress_callback=reporter, cancel_event=task.cancel_event, on_process_started=on_process)
+        success = await rclone.upload(
+            file_path, RCLONE_DESTINATION,
+            progress_callback=reporter,
+            cancel_event=task.cancel_event,
+            on_process_started=on_process,
+        )
 
         if task.cancel_event.is_set():
             return TaskResult(success=False, message=f"❌ Upload cancelled: `{download.name}`")
@@ -341,7 +368,12 @@ class TaskExecutor:
         def on_process(proc):
             task_manager.register_process(tm_task.task_id, proc)
 
-        success = await rclone.upload(ytdl_task.file_path, RCLONE_DESTINATION, progress_callback=reporter, cancel_event=tm_task.cancel_event, on_process_started=on_process)
+        success = await rclone.upload(
+            ytdl_task.file_path, RCLONE_DESTINATION,
+            progress_callback=reporter,
+            cancel_event=tm_task.cancel_event,
+            on_process_started=on_process,
+        )
 
         if tm_task.cancel_event.is_set():
             return TaskResult(success=False, message=f"❌ Upload cancelled: `{ytdl_task.name}`")

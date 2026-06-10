@@ -1,9 +1,11 @@
 import uuid
+
 from pyrogram import Client, filters
 from pyrogram.types import Message
-from bot.utils.jd2 import jd2
-from bot.core.task_manager import task_manager, Task, TaskStatus
+
+from bot.core.task_manager import Task, TaskStatus, task_manager
 from bot.utils.auth import authorized_only
+from bot.utils.jd2 import jd2
 
 
 @Client.on_message(filters.command("jd") & filters.private)
@@ -15,7 +17,10 @@ async def jd2_cmd(client: Client, message: Message):
 
     if not jd2.connected:
         if not jd2.connect():
-            await message.reply_text("❌ JDownloader2 is not configured or failed to connect. Check your `JD_EMAIL` and `JD_PASSWORD` in `.env`.")
+            await message.reply_text(
+                "❌ JDownloader2 is not configured or failed to connect. "
+                "Check your `JD_EMAIL` and `JD_PASSWORD` in `.env`."
+            )
             return
 
     url = message.command[1]
@@ -41,7 +46,13 @@ async def jd2_cmd(client: Client, message: Message):
 
     if success:
         tm_task.status = TaskStatus.COMPLETE
-        await task_manager.update_message(msg, "✅ Link sent to JDownloader2 LinkGrabber!\n\n💡 _Because JD2 requires captcha solving and link parsing, you must check your MyJDownloader Web Interface for progress and to accept any captchas._")
+        await task_manager.update_message(
+            msg,
+            "✅ Link sent to JDownloader2 LinkGrabber!\n\n"
+            "💡 _Because JD2 requires captcha solving and link parsing, "
+            "you must check your MyJDownloader Web Interface "
+            "for progress and to accept any captchas._",
+        )
     else:
         tm_task.status = TaskStatus.FAILED
         await task_manager.update_message(msg, "❌ Failed to send link to JDownloader2.")

@@ -1,5 +1,4 @@
 import time
-from typing import Optional
 
 
 class RcloneProgressReporter:
@@ -43,5 +42,9 @@ class TelegramUploadProgress:
         eta_str = f"{int(eta_seconds)}s"
 
         from bot.utils.formatters import format_telegram_status
-        text = format_telegram_status(self.part_name, percentage, speed_str, get_readable_file_size(current), get_readable_file_size(total), eta_str, self.upload_start_time)
+        text = format_telegram_status(
+            self.part_name, percentage, speed_str,
+            get_readable_file_size(current), get_readable_file_size(total),
+            eta_str, self.upload_start_time,
+        )
         await self.task_manager.update_task_progress(self.task.task_id, text)
