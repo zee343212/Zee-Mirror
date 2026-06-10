@@ -28,6 +28,10 @@ class MirrorBot(Client):
         log.info("Starting Pyrogram Client...")
         await super().start()
         
+        from bot.core.task_manager import task_manager
+        await task_manager.start_updater()
+        log.info("TaskManager updater started.")
+        
         from pyrogram.types import BotCommand
         await self.set_bot_commands([
             BotCommand("start", "Start the bot"),

@@ -19,8 +19,25 @@ async def jd2_cmd(client: Client, message: Message):
     url = message.command[1]
     msg = await message.reply_text(f"⏳ Sending `{url}` to JDownloader2...")
     
+    from bot.core.task_manager import task_manager, Task, TaskStatus
+    import uuid
+    task_id = str(uuid.uuid4())
+    tm_task = Task(
+        task_id=task_id,
+        user_id=message.from_user.id,
+        chat_id=message.chat.id,
+        message_id=msg.id,
+        url=url,
+        status=TaskStatus.PENDING
+    )
+    task_manager.add_task(tm_task)
+    
     success = jd2.add_links(url)
     if success:
-        await msg.edit_text(f"✅ Link sent to JDownloader2 LinkGrabber!\n\n💡 _Because JD2 requires captcha solving and link parsing, you must check your MyJDownloader Web Interface for progress and to accept any captchas._")
+        tm_task.status = TaskStatus.COMPLETE
+        await task_manager.update_message(msg, f"✅ Link sent to JDownloader2 LinkGrabber!\n\n💡 _Because JD2 requires captcha solving and link parsing, you must check your MyJDownloader Web Interface for progress and to accept any captchas._")
     else:
-        await msg.edit_text("❌ Failed to send link to JDownloader2.")
+        tm_task.status = TaskStatus.FAILED
+        await task_manager.update_message(msg, "❌ Failed to send link to JDownloader2.")
+        
+    task_manager.remove_task(task_id)

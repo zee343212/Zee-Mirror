@@ -10,19 +10,24 @@ async def cancel_cmd(client: Client, message: Message):
     if len(message.command) < 2:
         await message.reply_text("Usage: /cancel [gid]")
         return
-        
+
     gid = message.command[1]
-    
-    if not aria2.api:
-        await message.reply_text("Aria2c RPC is not connected.")
+
+    from bot.core.task_manager import task_manager
+    if task_manager.cancel_task(gid):
+        await message.reply_text(f"✅ Task `{gid}` cancelled (task manager).")
         return
-        
+
+    if not aria2.api:
+        await message.reply_text("❌ Task not found in TaskManager and Aria2c RPC is not connected.")
+        return
+
     try:
         download = aria2.get_download(gid)
         if download:
             aria2.api.remove([download], force=True)
-            await message.reply_text(f"✅ Task `{gid}` has been successfully cancelled.")
+            await message.reply_text(f"✅ Aria2 Task `{gid}` cancelled.")
         else:
-            await message.reply_text(f"❌ Task `{gid}` not found or already completed.")
+            await message.reply_text(f"❌ Task `{gid}` not found.")
     except Exception as e:
-        await message.reply_text(f"❌ Failed to cancel task `{gid}`: {e}")
+        await message.reply_text(f"❌ Failed to cancel: {e}")
