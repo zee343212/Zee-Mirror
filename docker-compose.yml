@@ -43,6 +43,8 @@ services:
       - RPC_SECRET=${ARIA2C_SECRET:-your_aria2_secret_here}
       - RPC_PORT=6800
       - LISTEN_PORT=6888
+      - PUID=0
+      - PGID=0
     ports:
       - "6800:6800"
       - "6888:6888"

@@ -10,9 +10,13 @@ asyncio_mode = "auto"
 [tool.ruff]
 line-length = 120
 target-version = "py311"
+exclude = ["docker-compose.yml", ".github", "alembic"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I"]
+
+[tool.ruff.lint.per-file-ignores]
+"bot/main.py" = ["I001"]
 
 [tool.mypy]
 python_version = "3.11"

@@ -30,13 +30,22 @@ class MirrorBot(Client):
 
         log.info("Running database migrations...")
         try:
-            from alembic.command import upgrade as alembic_upgrade
+            from alembic.command import upgrade as alembic_upgrade, stamp as alembic_stamp
             from alembic.config import Config as AlembicConfig
             alembic_cfg = AlembicConfig("alembic.ini")
-            alembic_upgrade(alembic_cfg, "head")
+            try:
+                alembic_upgrade(alembic_cfg, "head")
+            except Exception as e:
+                err_str = str(e)
+                if "Can't locate revision" in err_str and "identified by" in err_str:
+                    log.warning(f"Stale migration revision detected, re-stamping: {e}")
+                    alembic_stamp(alembic_cfg, "head")
+                    alembic_upgrade(alembic_cfg, "head")
+                else:
+                    raise
             log.info("Database migrations up to date.")
         except Exception as e:
-            log.warning(f"Migration failed (may be normal for first run): {e}")
+            log.warning(f"Migration error: {e}")
 
         log.info("Starting Pyrogram Client...")
         await super().start()
