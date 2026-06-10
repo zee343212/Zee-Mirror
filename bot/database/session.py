@@ -7,7 +7,7 @@ from bot.config import DATABASE_URL
 
 connect_args = {"check_same_thread": False} if "sqlite" in DATABASE_URL else {}
 
-engine = create_engine(DATABASE_URL, connect_args=connect_args)
+engine = create_engine(DATABASE_URL, connect_args=connect_args, pool_pre_ping=True)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 
@@ -28,5 +28,21 @@ db_session = get_db
 
 
 def get_task_db():
-    """Convenience function that returns a session for Task operations."""
     return get_db()
+
+
+def update_task_progress_fields(task_id: str, progress_text: str, progress: str, status: str) -> None:
+    from bot.database.models import Task as TaskModel
+    db = SessionLocal()
+    try:
+        db.query(TaskModel).filter(TaskModel.task_id == task_id).update({
+            "progress_text": progress_text,
+            "progress": progress,
+            "status": status,
+        })
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()

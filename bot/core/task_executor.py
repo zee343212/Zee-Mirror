@@ -1,4 +1,5 @@
 import asyncio
+import concurrent.futures
 import os
 import time
 import uuid
@@ -13,8 +14,17 @@ from bot.core.task_manager import Task, TaskStatus, task_manager
 from bot.utils.aria2 import aria2
 from bot.utils.cleanup import clean_target
 from bot.utils.formatters import get_readable_file_size, get_time_elapsed
+from bot.utils.logger import log
 from bot.utils.rclone import rclone
 from bot.utils.ytdlp import YtDlpTask, extract_and_download
+
+_POLL_INTERVAL_MIN = 1.0
+_POLL_INTERVAL_MAX = 5.0
+_POLL_IDLE_THRESHOLD = 30
+_UPLOAD_TIMEOUT = int(os.getenv("RCLONE_TIMEOUT", "1800"))
+_YTDL_WORKERS = int(os.getenv("YTDL_WORKERS", "2"))
+
+_ytdl_executor = concurrent.futures.ThreadPoolExecutor(max_workers=_YTDL_WORKERS, thread_name_prefix="ytdl")
 
 
 @dataclass
@@ -48,34 +58,36 @@ class TaskExecutor:
                 is_aria2=True,
                 gid=download.gid,
             )
-            task_manager.add_task(task)
+            if task_manager.add_task(task) is None:
+                return TaskResult(success=False, message="❌ Task queue is full. Try again later.")
             await task_manager.send_or_update_status_message(client, chat_id)
 
-            start_time = time.time()
-            result = await TaskExecutor._poll_aria2_download(task, download, client, chat_id, start_time)
+        start_time = time.time()
+        result = await TaskExecutor._poll_aria2_download(task, download, client, chat_id, start_time)
 
-            if result.success and (do_zip or do_unzip):
-                file_path = os.path.join(download.dir, download.name)
-                if do_zip:
-                    task_manager.update_task_progress(task.task_id, "**🗜 Zipping file/folder...**")
-                    from bot.utils.archive import create_zip
-                    zipped_path = await create_zip(file_path)
-                    if zipped_path:
-                        file_path = zipped_path
-                        download.name = os.path.basename(file_path)
-                elif do_unzip:
-                    task_manager.update_task_progress(task.task_id, "**📂 Extracting archive...**")
-                    from bot.utils.archive import extract_archive
-                    extracted_path = await extract_archive(file_path)
-                    if extracted_path:
-                        file_path = extracted_path
-                        download.name = os.path.basename(file_path)
+        if result.success and (do_zip or do_unzip):
+            file_path = os.path.join(download.dir, download.name)
+            if do_zip:
+                task_manager.update_task_progress(task.task_id, "**🗜 Zipping file/folder...**")
+                from bot.utils.archive import create_zip
+                zipped_path = await create_zip(file_path)
+                if zipped_path:
+                    file_path = zipped_path
+                    download.name = os.path.basename(file_path)
+            elif do_unzip:
+                task_manager.update_task_progress(task.task_id, "**📂 Extracting archive...**")
+                from bot.utils.archive import extract_archive
+                extracted_path = await extract_archive(file_path)
+                if extracted_path:
+                    file_path = extracted_path
+                    download.name = os.path.basename(file_path)
 
-            if result.success:
+        if result.success:
+            async with task_manager.upload_semaphore:
                 upload_result = await TaskExecutor._upload_to_rclone(task, download, client, chat_id, start_time)
-                return upload_result
+            return upload_result
 
-            return result
+        return result
 
     @staticmethod
     async def leech(url: str, user_id: int, chat_id: int, client) -> TaskResult:
@@ -94,19 +106,21 @@ class TaskExecutor:
                 is_aria2=True,
                 gid=download.gid,
             )
-            task_manager.add_task(task)
+            if task_manager.add_task(task) is None:
+                return TaskResult(success=False, message="❌ Task queue is full. Try again later.")
             await task_manager.send_or_update_status_message(client, chat_id)
 
-            start_time = time.time()
-            result = await TaskExecutor._poll_aria2_download(task, download, client, chat_id, start_time)
+        start_time = time.time()
+        result = await TaskExecutor._poll_aria2_download(task, download, client, chat_id, start_time)
 
-            if result.success:
-                file_path = os.path.join(download.dir, download.name)
-                await task_manager.update_task_progress(task.task_id, "**✂️ Checking file size for splitting...**")
+        if result.success:
+            file_path = os.path.join(download.dir, download.name)
+            await task_manager.update_task_progress(task.task_id, "**✂️ Checking file size for splitting...**")
 
-                from bot.utils.splitter import split_file
-                parts = await split_file(file_path, split_size=1900*1024*1024)
+            from bot.utils.splitter import split_file
+            parts = await split_file(file_path, split_size=1900*1024*1024)
 
+            async with task_manager.upload_semaphore:
                 for part in parts:
                     if task.cancel_event.is_set():
                         break
@@ -115,7 +129,8 @@ class TaskExecutor:
                     part_name = os.path.basename(part)
                     from bot.utils.formatters import format_telegram_status
                     initial_upload_text = format_telegram_status(
-                        part_name, 0.0, "0B/s", "0B",
+                        part_name, 0.0, "0B/s",
+                        "0B",
                         get_readable_file_size(os.path.getsize(part)),
                         "~", upload_start_time,
                     )
@@ -128,8 +143,8 @@ class TaskExecutor:
                             document=part,
                             progress=tracker
                         )
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        log.error(f"Leech upload failed for part {part_name}: {e}")
 
                 if task.cancel_event.is_set():
                     return TaskResult(success=False, message=f"❌ Upload cancelled: `{download.name}`")
@@ -143,8 +158,8 @@ class TaskExecutor:
                     clean_target(file_path)
                 try:
                     download.remove(force=True, files=True)
-                except Exception:
-                    pass
+                except Exception as e:
+                    log.warning(f"Failed to remove aria2 download {download.gid}: {e}")
                 task_manager.remove_task(task.task_id)
 
                 msg = (
@@ -155,7 +170,7 @@ class TaskExecutor:
                 )
                 return TaskResult(success=True, message=msg)
 
-            return result
+        return result
 
     @staticmethod
     async def ytdl(url: str, user_id: int, chat_id: int, client) -> TaskResult:
@@ -173,44 +188,55 @@ class TaskExecutor:
                 name=ytdl_task.name,
                 status=TaskStatus.DOWNLOADING,
             )
-            task_manager.add_task(tm_task)
+            if task_manager.add_task(tm_task) is None:
+                return TaskResult(success=False, message="❌ Task queue is full. Try again later.")
             await task_manager.send_or_update_status_message(client, chat_id)
 
-            asyncio.create_task(asyncio.to_thread(extract_and_download, ytdl_task))
+        loop = asyncio.get_event_loop()
+        loop.run_in_executor(_ytdl_executor, extract_and_download, ytdl_task)
 
-            start_time = time.time()
+        start_time = time.time()
+        poll_interval = _POLL_INTERVAL_MIN
+        idle_count = 0
 
-            while True:
-                await asyncio.sleep(1)
+        while True:
+            await asyncio.sleep(poll_interval)
 
-                if ytdl_task.name and tm_task.name != ytdl_task.name:
-                    tm_task.name = ytdl_task.name
+            if ytdl_task.name and tm_task.name != ytdl_task.name:
+                tm_task.name = ytdl_task.name
 
-                if tm_task.cancel_event.is_set():
-                    ytdl_task.is_failed = True
-                    ytdl_task.error_message = "Cancelled by user"
-                    task_manager.remove_task(task_id)
-                    return TaskResult(success=False, message=f"❌ Task cancelled: `{url}`")
+            if tm_task.cancel_event.is_set():
+                ytdl_task.is_failed = True
+                ytdl_task.error_message = "Cancelled by user"
+                task_manager.remove_task(task_id)
+                return TaskResult(success=False, message=f"❌ Task cancelled: `{url}`")
 
-                if ytdl_task.is_complete:
+            if ytdl_task.is_complete:
+                async with task_manager.upload_semaphore:
                     upload_result = await TaskExecutor._upload_ytdl_file(
                         tm_task, ytdl_task, client, chat_id, start_time,
                     )
-                    return upload_result
+                return upload_result
 
-                if ytdl_task.is_failed:
-                    if ytdl_task.file_path:
-                        clean_target(ytdl_task.file_path)
-                    task_manager.remove_task(task_id)
-                    return TaskResult(
-                        success=False,
-                        message=f"❌ Download failed for `{ytdl_task.name}`: `{ytdl_task.error_message}`",
-                    )
+            if ytdl_task.is_failed:
+                if ytdl_task.file_path:
+                    clean_target(ytdl_task.file_path)
+                task_manager.remove_task(task_id)
+                return TaskResult(
+                    success=False,
+                    message=f"❌ Download failed for `{ytdl_task.name}`: `{ytdl_task.error_message}`",
+                )
 
-                from bot.utils.formatters import format_ytdl_status
-                text = format_ytdl_status(ytdl_task)
-                text += f"\n\n/cancel {task_id}"
-                await task_manager.update_task_progress(task_id, text)
+            from bot.utils.formatters import format_ytdl_status
+            text = format_ytdl_status(ytdl_task)
+            text += f"\n\n/cancel {task_id}"
+            await task_manager.update_task_progress(task_id, text)
+
+            idle_count += 1
+            if idle_count % 10 == 0:
+                poll_interval = min(poll_interval + 0.5, _POLL_INTERVAL_MAX)
+            else:
+                poll_interval = _POLL_INTERVAL_MIN
 
     @staticmethod
     async def clone(src_path: str, user_id: int, chat_id: int, client) -> TaskResult:
@@ -238,22 +264,25 @@ class TaskExecutor:
                 name=name,
                 status=TaskStatus.UPLOADING,
             )
-            task_manager.add_task(tm_task)
+            if task_manager.add_task(tm_task) is None:
+                return TaskResult(success=False, message="❌ Task queue is full. Try again later.")
             await task_manager.send_or_update_status_message(client, chat_id)
 
-            upload_start_time = time.time()
-            reporter = RcloneProgressReporter(tm_task, task_manager, name, upload_start_time)
-            initial_text = (
-                f"**Uploading:** `{name}`\n[□□□□□□□□□□] 0.0%\n"
-                f"**Processed:** 0B/~\n**Size:** ~\n**Speed:** 0B/s\n"
-                f"**ETA:** ~\n\n/cancel {task_id}"
-            )
-            await task_manager.update_task_progress(task_id, initial_text)
+        upload_start_time = time.time()
+        reporter = RcloneProgressReporter(tm_task, task_manager, name, upload_start_time)
+        initial_text = (
+            f"**Uploading:** `{name}`\n[□□□□□□□□□□] 0.0%\n"
+            f"**Processed:** 0B/~\n**Size:** ~\n**Speed:** 0B/s\n"
+            f"**ETA:** ~\n\n/cancel {task_id}"
+        )
+        await task_manager.update_task_progress(task_id, initial_text)
 
-            def on_process(proc):
-                task_manager.register_process(task_id, proc)
+        def on_process(proc):
+            task_manager.register_process(task_id, proc)
 
-            dest_path = f"{RCLONE_DESTINATION.rstrip('/')}/{name}"
+        dest_path = f"{RCLONE_DESTINATION.rstrip('/')}/{name}"
+
+        async with task_manager.upload_semaphore:
             success = await rclone.clone(
                 src_path, dest_path,
                 progress_callback=reporter,
@@ -261,37 +290,40 @@ class TaskExecutor:
                 on_process_started=on_process,
             )
 
-            if tm_task.cancel_event.is_set():
-                task_manager.remove_task(task_id)
-                return TaskResult(success=False, message=f"❌ Clone cancelled: `{name}`")
-
-            if success:
-                link = await rclone.get_link(dest_path)
-                elapsed = get_time_elapsed(upload_start_time)
-                msg = f"✅ **Successfully Cloned!**\n**Name:** `{name}`\n**Elapsed:** `{elapsed}`"
-                keyboard = None
-                if link:
-                    keyboard = InlineKeyboardMarkup([
-                        [InlineKeyboardButton("☁️ Cloud Link", url=link)]
-                    ])
-                task_manager.remove_task(task_id)
-                return TaskResult(success=True, message=msg, keyboard=keyboard)
-
+        if tm_task.cancel_event.is_set():
             task_manager.remove_task(task_id)
-            return TaskResult(success=False, message=f"❌ Clone failed for: `{src_path}`")
+            return TaskResult(success=False, message=f"❌ Clone cancelled: `{name}`")
+
+        if success:
+            link = await rclone.get_link(dest_path)
+            elapsed = get_time_elapsed(upload_start_time)
+            msg = f"✅ **Successfully Cloned!**\n**Name:** `{name}`\n**Elapsed:** `{elapsed}`"
+            keyboard = None
+            if link:
+                keyboard = InlineKeyboardMarkup([
+                    [InlineKeyboardButton("☁️ Cloud Link", url=link)]
+                ])
+            task_manager.remove_task(task_id)
+            return TaskResult(success=True, message=msg, keyboard=keyboard)
+
+        task_manager.remove_task(task_id)
+        return TaskResult(success=False, message=f"❌ Clone failed for: `{src_path}`")
 
     @staticmethod
     async def _poll_aria2_download(task, download, client, chat_id, start_time):
+        poll_interval = _POLL_INTERVAL_MIN
+        idle_count = 0
+
         while True:
-            await asyncio.sleep(1)
+            await asyncio.sleep(poll_interval)
 
             if task.cancel_event.is_set():
                 try:
                     dl = aria2.get_download(download.gid)
                     if dl:
                         dl.remove(force=True, files=True)
-                except Exception:
-                    pass
+                except Exception as e:
+                    log.warning(f"Error removing cancelled aria2 download {download.gid}: {e}")
                 task_manager.remove_task(task.task_id)
                 return TaskResult(success=False, message=f"❌ Task cancelled: `{task.url}`")
 
@@ -308,10 +340,14 @@ class TaskExecutor:
                 error_msg = dl.error_message if hasattr(dl, 'error_message') else "Unknown error"
                 try:
                     dl.remove(force=True, files=True)
-                except Exception:
-                    pass
+                except Exception as e:
+                    log.warning(f"Failed to remove failed aria2 download {download.gid}: {e}")
                 task_manager.remove_task(task.task_id)
                 return TaskResult(success=False, message=f"❌ Download failed: `{error_msg}`")
+
+            idle_count += 1
+            if idle_count >= _POLL_IDLE_THRESHOLD and poll_interval < _POLL_INTERVAL_MAX:
+                poll_interval = min(poll_interval + 0.5, _POLL_INTERVAL_MAX)
 
     @staticmethod
     async def _upload_to_rclone(task, download, client, chat_id, start_time):
@@ -351,8 +387,8 @@ class TaskExecutor:
             clean_target(file_path)
             try:
                 download.remove(force=True, files=True)
-            except Exception:
-                pass
+            except Exception as e:
+                log.warning(f"Failed to remove aria2 download after upload {download.gid}: {e}")
             task_manager.remove_task(task.task_id)
             return TaskResult(success=True, message=msg, keyboard=keyboard)
 

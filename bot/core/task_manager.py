@@ -1,11 +1,18 @@
 import asyncio
 import os
+import time
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Dict
+from typing import Dict, List, Optional
 
 from bot.database.models import Task as TaskModel
-from bot.database.session import SessionLocal
+from bot.database.session import SessionLocal, update_task_progress_fields
+
+MAX_TASKS = int(os.getenv("MAX_TASKS", "50"))
+TASK_STALE_SECONDS = int(os.getenv("TASK_STALE_SECONDS", "86400"))
+STATUS_UPDATE_INTERVAL = 1.5
+STATUS_MAX_CONSECUTIVE_ERRORS = 5
+STATUS_BACKOFF_BASE = 3.0
 
 
 class TaskStatus(Enum):
@@ -32,27 +39,38 @@ class Task:
     is_aria2: bool = False
     gid: str = ""
     progress: str = "0%"
+    created_at: float = field(default_factory=time.time)
 
 
 class TaskManager:
-    _instance = None
+    _instance: Optional["TaskManager"] = None
+    _initialized: bool = False
+
     tasks: Dict[str, Task]
     status_messages: dict
     updater_running: bool
     _processes: Dict[str, asyncio.subprocess.Process]
     _sem: asyncio.Semaphore
+    _upload_sem: asyncio.Semaphore
 
     def __new__(cls):
-        if not cls._instance:
+        if cls._instance is None:
             cls._instance = super().__new__(cls)
-            cls._instance.tasks = {}
-            cls._instance.status_messages = {}
-            cls._instance.updater_running = False
-            cls._instance._processes = {}
-            max_conc = int(os.getenv("MAX_CONCURRENT", "3"))
-            cls._instance._sem = asyncio.Semaphore(max_conc)
-            cls._instance._recover_tasks()
         return cls._instance
+
+    def __init__(self):
+        if self._initialized:
+            return
+        self._initialized = True
+        self.tasks = {}
+        self.status_messages = {}
+        self.updater_running = False
+        self._processes = {}
+        max_conc = int(os.getenv("MAX_CONCURRENT", "3"))
+        max_uploads = int(os.getenv("MAX_UPLOADS", "2"))
+        self._sem = asyncio.Semaphore(max_conc)
+        self._upload_sem = asyncio.Semaphore(max_uploads)
+        self._recover_tasks()
 
     def _recover_tasks(self):
         db = SessionLocal()
@@ -60,6 +78,7 @@ class TaskManager:
             rows = db.query(TaskModel).filter(
                 TaskModel.status.in_(["pending", "downloading", "uploading"])
             ).all()
+            now = time.time()
             for row in rows:
                 task = Task(
                     task_id=row.task_id,
@@ -76,11 +95,24 @@ class TaskManager:
                 )
                 self.tasks[task.task_id] = task
 
-            if rows:
-                db.query(TaskModel).filter(
-                    TaskModel.status.in_(["downloading", "uploading"])
-                ).update({"status": "pending", "progress": "0%"})
+            active_statuses = ["downloading", "uploading"]
+            db.query(TaskModel).filter(
+                TaskModel.status.in_(active_statuses)
+            ).update({"status": "pending", "progress": "0%"}, synchronize_session=False)
+            db.commit()
+
+            stale_cutoff = now - TASK_STALE_SECONDS
+            stale = db.query(TaskModel).filter(
+                TaskModel.status.in_(["pending"]),
+                TaskModel.created_at < stale_cutoff,
+            )
+            stale_count = stale.count()
+            if stale_count:
+                stale.delete(synchronize_session=False)
                 db.commit()
+        except Exception:
+            db.rollback()
+            raise
         finally:
             db.close()
 
@@ -144,7 +176,7 @@ class TaskManager:
 
         text = "**📊 Active Tasks:**\n\n"
         has_tasks = False
-        aria2_gids = []
+        aria2_gids: list = []
 
         if aria2.api:
             try:
@@ -176,55 +208,81 @@ class TaskManager:
     async def send_or_update_status_message(self, client, chat_id, user_id: int | None = None):
         text = self.get_global_status_text(user_id=user_id)
 
-        if chat_id in self.status_messages:
+        existing = self.status_messages.get(chat_id)
+        if existing:
+            msg, _, _ = existing
             try:
-                msg, _ = self.status_messages[chat_id]
                 await msg.delete()
             except Exception:
                 pass
 
         msg = await client.send_message(chat_id, text)
-        msg.last_text = text
-        self.status_messages[chat_id] = (msg, user_id or chat_id)
+        self.status_messages[chat_id] = (msg, user_id or chat_id, text)
 
     async def _status_updater_loop(self):
         from bot.utils.logger import log
         log.info("Starting global status updater loop")
+        consecutive_errors = 0
         while True:
             try:
-                await asyncio.sleep(1.5)
+                await asyncio.sleep(STATUS_UPDATE_INTERVAL)
                 if not self.status_messages:
+                    consecutive_errors = 0
                     continue
 
-                for chat_id, (msg, uid) in list(self.status_messages.items()):
+                to_remove = []
+                for chat_id, (msg, uid, last_text) in list(self.status_messages.items()):
                     text = self.get_global_status_text(user_id=uid)
-                    last_t = getattr(msg, 'last_text', '')
-                    if text != last_t:
-                        try:
-                            await msg.edit_text(text)
-                            msg.last_text = text
-                        except Exception as e:
-                            if "not modified" not in str(e).lower():
-                                log.error(f"Error editing status message: {e}")
+                    if text == last_text:
+                        continue
+                    try:
+                        await msg.edit_text(text)
+                        self.status_messages[chat_id] = (msg, uid, text)
+                    except Exception as e:
+                        err_str = str(e).lower()
+                        if "not modified" in err_str:
+                            self.status_messages[chat_id] = (msg, uid, text)
+                        elif "message to edit not found" in err_str or "message to delete" in err_str:
+                            to_remove.append(chat_id)
+                        else:
+                            log.error(f"Error editing status message: {e}")
+
+                for chat_id in to_remove:
+                    self.status_messages.pop(chat_id, None)
+
+                consecutive_errors = 0
             except Exception as e:
+                consecutive_errors += 1
                 log.error(f"Global updater loop error: {e}")
+                if consecutive_errors >= STATUS_MAX_CONSECUTIVE_ERRORS:
+                    backoff = STATUS_BACKOFF_BASE * min(consecutive_errors - STATUS_MAX_CONSECUTIVE_ERRORS + 1, 10)
+                    log.warning(f"Status updater backing off {backoff}s after {consecutive_errors} errors")
+                    await asyncio.sleep(backoff)
 
     async def update_task_progress(self, task_id, text):
-        if task_id in self.tasks:
-            self.tasks[task_id].progress_text = text
-            self._save_task(self.tasks[task_id])
+        if task_id not in self.tasks:
+            return
+        self.tasks[task_id].progress_text = text
+        update_task_progress_fields(
+            task_id=task_id,
+            progress_text=text,
+            progress=self.tasks[task_id].progress,
+            status=self.tasks[task_id].status.value,
+        )
 
-    def add_task(self, task: Task) -> str:
+    def add_task(self, task: Task) -> Optional[str]:
+        if len(self.tasks) >= MAX_TASKS:
+            return None
         self.tasks[task.task_id] = task
         self._save_task(task)
         return task.task_id
 
-    def cancel_task(self, task_id: str, user_id: int | None = None) -> bool:
+    def cancel_task(self, task_id: str, user_id: int) -> bool:
         if task_id not in self.tasks:
             return False
 
         task = self.tasks[task_id]
-        if user_id is not None and task.user_id != user_id:
+        if task.user_id != user_id:
             return False
         task.cancel_event.set()
         task.status = TaskStatus.CANCELLED
@@ -257,10 +315,10 @@ class TaskManager:
     def register_process(self, task_id: str, process: asyncio.subprocess.Process):
         self._processes[task_id] = process
 
-    def get_user_tasks(self, user_id: int) -> list:
+    def get_user_tasks(self, user_id: int) -> List[Task]:
         return [t for t in self.tasks.values() if t.user_id == user_id]
 
-    def get_all_tasks(self) -> list:
+    def get_all_tasks(self) -> List[Task]:
         return list(self.tasks.values())
 
     def remove_task(self, task_id: str):
@@ -272,6 +330,14 @@ class TaskManager:
     @property
     def semaphore(self) -> asyncio.Semaphore:
         return self._sem
+
+    @property
+    def upload_semaphore(self) -> asyncio.Semaphore:
+        return self._upload_sem
+
+    @property
+    def active_count(self) -> int:
+        return len(self.tasks)
 
 
 task_manager = TaskManager()
