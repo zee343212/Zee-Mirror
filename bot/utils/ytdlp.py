@@ -34,7 +34,7 @@ def extract_and_download(task: YtDlpTask):
                 pct = strip_ansi(d['_percent_str']).replace('%', '').strip()
                 try:
                     task.progress_percentage = float(pct)
-                except:
+                except ValueError:
                     pass
             if '_speed_str' in d:
                 task.speed_str = strip_ansi(d['_speed_str']).strip()

@@ -60,9 +60,21 @@ def format_rclone_status(name, percentage, speed, uploaded, total, eta, start_ti
     
     return text
 
+def format_telegram_status(name, percentage, speed, uploaded, total, eta, start_time=None) -> str:
+    bar = create_progress_bar(percentage, 10)
+    elapsed = get_time_elapsed(start_time)
+    return (
+        f"**Uploading to Telegram:** `{name}`\n"
+        f"{bar} {percentage:.1f}%\n"
+        f"**Processed:** {uploaded}/{total}\n"
+        f"**Size:** {total}\n"
+        f"**Speed:** {speed}\n"
+        f"**ETA:** {eta}\n"
+        f"**Elapsed:** {elapsed}\n"
+    )
+
 def format_ytdl_status(task) -> str:
     bar = create_progress_bar(task.progress_percentage, 10)
-    from bot.utils.formatters import get_time_elapsed
     elapsed = get_time_elapsed(task.start_time)
     
     text = (

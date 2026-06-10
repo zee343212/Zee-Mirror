@@ -1,8 +1,10 @@
+import uuid
 from pyrogram import Client, filters
 from pyrogram.types import Message
 from bot.utils.jd2 import jd2
-
+from bot.core.task_manager import task_manager, Task, TaskStatus
 from bot.utils.auth import authorized_only
+
 
 @Client.on_message(filters.command("jd") & filters.private)
 @authorized_only
@@ -10,7 +12,7 @@ async def jd2_cmd(client: Client, message: Message):
     if len(message.command) < 2:
         await message.reply_text("Usage: /jd [url]")
         return
-        
+
     if not jd2.connected:
         if not jd2.connect():
             await message.reply_text("❌ JDownloader2 is not configured or failed to connect. Check your `JD_EMAIL` and `JD_PASSWORD` in `.env`.")
@@ -18,9 +20,7 @@ async def jd2_cmd(client: Client, message: Message):
 
     url = message.command[1]
     msg = await message.reply_text(f"⏳ Sending `{url}` to JDownloader2...")
-    
-    from bot.core.task_manager import task_manager, Task, TaskStatus
-    import uuid
+
     task_id = str(uuid.uuid4())
     tm_task = Task(
         task_id=task_id,
@@ -28,16 +28,22 @@ async def jd2_cmd(client: Client, message: Message):
         chat_id=message.chat.id,
         message_id=msg.id,
         url=url,
-        status=TaskStatus.PENDING
+        status=TaskStatus.PENDING,
     )
     task_manager.add_task(tm_task)
-    
-    success = jd2.add_links(url)
+
+    try:
+        success = jd2.add_links(url)
+    except Exception as e:
+        task_manager.remove_task(task_id)
+        await message.reply_text(f"❌ JDownloader2 error: {e}")
+        return
+
     if success:
         tm_task.status = TaskStatus.COMPLETE
-        await task_manager.update_message(msg, f"✅ Link sent to JDownloader2 LinkGrabber!\n\n💡 _Because JD2 requires captcha solving and link parsing, you must check your MyJDownloader Web Interface for progress and to accept any captchas._")
+        await task_manager.update_message(msg, "✅ Link sent to JDownloader2 LinkGrabber!\n\n💡 _Because JD2 requires captcha solving and link parsing, you must check your MyJDownloader Web Interface for progress and to accept any captchas._")
     else:
         tm_task.status = TaskStatus.FAILED
         await task_manager.update_message(msg, "❌ Failed to send link to JDownloader2.")
-        
+
     task_manager.remove_task(task_id)

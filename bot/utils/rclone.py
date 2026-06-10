@@ -1,7 +1,11 @@
 import asyncio
+import os
 import re
 from typing import Callable, Optional
 from bot.utils.logger import log
+
+
+RCLONE_TIMEOUT = int(os.getenv("RCLONE_TIMEOUT", "1800"))
 
 
 class RcloneWrapper:
@@ -36,11 +40,59 @@ class RcloneWrapper:
             process = await asyncio.create_subprocess_exec(
                 *cmd,
                 stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.STDOUT
+                stderr=asyncio.subprocess.STDOUT,
             )
             if on_process_started:
                 on_process_started(process)
             await process.wait()
+            return process.returncode == 0
+        except Exception as e:
+            log.error(f"Rclone error: {e}")
+            return False
+
+    async def _run_with_timeout(self, cmd, progress_callback=None, cancel_event=None, on_process_started=None, timeout=RCLONE_TIMEOUT):
+        try:
+            process = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.STDOUT,
+            )
+            if on_process_started:
+                on_process_started(process)
+
+            stats_pattern = re.compile(r"([\d.]+[A-Za-z]+)\s*/\s*([\d.]+[A-Za-z]+),\s*([\d.]+)%,\s*([\d.]+[A-Za-z]+/s),\s*ETA\s*(.+)")
+            done, pending = set(), {process}
+
+            while pending:
+                if cancel_event and cancel_event.is_set():
+                    process.kill()
+                    return False
+
+                try:
+                    line = await asyncio.wait_for(process.stdout.readline(), timeout=1.0)
+                except asyncio.TimeoutError:
+                    continue
+
+                if not line:
+                    break
+
+                decoded_line = line.decode('utf-8').strip()
+                match = stats_pattern.search(decoded_line)
+                if match and progress_callback:
+                    uploaded = match.group(1)
+                    total = match.group(2)
+                    percentage = float(match.group(3))
+                    speed = match.group(4)
+                    eta = match.group(5)
+                    asyncio.create_task(progress_callback(percentage, speed, uploaded, total, eta))
+
+            try:
+                await asyncio.wait_for(process.wait(), timeout=timeout)
+            except asyncio.TimeoutError:
+                log.error(f"Rclone timed out after {timeout}s")
+                process.kill()
+                return False
+
             return process.returncode == 0
         except Exception as e:
             log.error(f"Rclone error: {e}")
@@ -52,44 +104,12 @@ class RcloneWrapper:
             "--config", self.config_path,
             source_path, destination,
             "--stats", "1s",
-            "--stats-one-line"
+            "--stats-one-line",
         ]
-        try:
-            process = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.STDOUT
-            )
-            if on_process_started:
-                on_process_started(process)
-
-            pattern = re.compile(r"([\d.]+[A-Za-z]+)\s*/\s*([\d.]+[A-Za-z]+),\s*([\d.]+)%,\s*([\d.]+[A-Za-z]+/s),\s*ETA\s*(.+)")
-
-            while True:
-                if cancel_event and cancel_event.is_set():
-                    process.kill()
-                    break
-                try:
-                    line = await asyncio.wait_for(process.stdout.readline(), timeout=1.0)
-                except asyncio.TimeoutError:
-                    continue
-                if not line:
-                    break
-                decoded_line = line.decode('utf-8').strip()
-                match = pattern.search(decoded_line)
-                if match and progress_callback:
-                    uploaded = match.group(1)
-                    total = match.group(2)
-                    percentage = float(match.group(3))
-                    speed = match.group(4)
-                    eta = match.group(5)
-                    asyncio.create_task(progress_callback(percentage, speed, uploaded, total, eta))
-
-            await process.wait()
-            return process.returncode == 0
-        except Exception as e:
-            log.error(f"Rclone upload error: {e}")
-            return False
+        return await self._run_with_timeout(
+            cmd, progress_callback=progress_callback,
+            cancel_event=cancel_event, on_process_started=on_process_started,
+        )
 
     async def get_link(self, remote_path):
         cmd = ["rclone", "link", "--config", self.config_path, remote_path]
@@ -97,7 +117,7 @@ class RcloneWrapper:
             process = await asyncio.create_subprocess_exec(
                 *cmd,
                 stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE
+                stderr=asyncio.subprocess.PIPE,
             )
             stdout, stderr = await process.communicate()
             if process.returncode == 0:
@@ -116,42 +136,12 @@ class RcloneWrapper:
             source_path, destination,
             "--drive-server-side-across-configs",
             "--stats", "1s",
-            "--stats-one-line"
+            "--stats-one-line",
         ]
-        try:
-            process = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.STDOUT
-            )
-            if on_process_started:
-                on_process_started(process)
+        return await self._run_with_timeout(
+            cmd, progress_callback=progress_callback,
+            cancel_event=cancel_event, on_process_started=on_process_started,
+        )
 
-            stats_pattern = re.compile(r'(?P<uploaded>[\d.]+\s[A-Za-z]+)\s/\s(?P<total>[\d.]+\s[A-Za-z]+),\s(?P<percentage>[\d]+)%,\s(?P<speed>[\d.]+\s[A-Za-z]+/s),\sETA\s(?P<eta>[\w\d\s]+)')
 
-            while True:
-                if cancel_event and cancel_event.is_set():
-                    process.kill()
-                    break
-                try:
-                    line = await asyncio.wait_for(process.stdout.readline(), timeout=1.0)
-                except asyncio.TimeoutError:
-                    continue
-                if not line:
-                    break
-                decoded_line = line.decode('utf-8').strip()
-                match = stats_pattern.search(decoded_line)
-                if match and progress_callback:
-                    percentage = float(match.group('percentage'))
-                    speed = match.group('speed')
-                    uploaded = match.group('uploaded')
-                    total = match.group('total')
-                    eta = match.group('eta')
-                    await progress_callback(percentage, speed, uploaded, total, eta)
-
-            await process.wait()
-            return process.returncode == 0
-        except Exception as e:
-            log.error(f"Rclone clone error: {e}")
-            return False
 rclone = RcloneWrapper()

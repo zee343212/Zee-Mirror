@@ -23,5 +23,8 @@ repomix-output.xml
 *.session
 *.session-journal
 
+# Spec / planning docs
+done/
+
 # Database
 bot.db

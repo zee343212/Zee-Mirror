@@ -1,10 +1,12 @@
 import asyncio
 import os
-import sqlite3
+import uuid
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Dict, List, Optional
 from enum import Enum
+
+from bot.database.models import Task as TaskModel
+from bot.database.session import SessionLocal
 
 
 class TaskStatus(Enum):
@@ -45,71 +47,86 @@ class TaskManager:
             cls._instance._processes: Dict[str, asyncio.subprocess.Process] = {}
             max_conc = int(os.getenv("MAX_CONCURRENT", "3"))
             cls._instance._sem = asyncio.Semaphore(max_conc)
-            cls._instance._init_db()
             cls._instance._recover_tasks()
         return cls._instance
 
-    def _init_db(self):
-        self._db_path = Path("tasks.db")
-        conn = sqlite3.connect(str(self._db_path))
-        conn.execute("""CREATE TABLE IF NOT EXISTS tasks (
-            task_id TEXT PRIMARY KEY,
-            user_id INTEGER NOT NULL,
-            chat_id INTEGER NOT NULL,
-            message_id INTEGER NOT NULL,
-            url TEXT NOT NULL,
-            status TEXT NOT NULL DEFAULT 'pending',
-            name TEXT DEFAULT '',
-            progress_text TEXT DEFAULT '',
-            is_aria2 INTEGER DEFAULT 0,
-            gid TEXT DEFAULT '',
-            progress TEXT DEFAULT '0%'
-        )""")
-        conn.commit()
-        conn.close()
-
     def _recover_tasks(self):
-        conn = sqlite3.connect(str(self._db_path))
-        conn.row_factory = sqlite3.Row
-        rows = conn.execute(
-            "SELECT * FROM tasks WHERE status IN ('pending', 'downloading', 'uploading')"
-        ).fetchall()
-        for row in rows:
-            task = Task(
-                task_id=row["task_id"],
-                user_id=row["user_id"],
-                chat_id=row["chat_id"],
-                message_id=row["message_id"],
-                url=row["url"],
-                status=TaskStatus(row["status"]),
-                name=row["name"],
-                progress_text=row["progress_text"],
-                is_aria2=bool(row["is_aria2"]),
-                gid=row["gid"],
-                progress=row["progress"],
-            )
-            self.tasks[task.task_id] = task
-        if rows:
-            conn.execute(
-                "UPDATE tasks SET status = 'pending', progress = '0%' WHERE status IN ('downloading', 'uploading')"
-            )
-            conn.commit()
-        conn.close()
+        db = SessionLocal()
+        try:
+            rows = db.query(TaskModel).filter(
+                TaskModel.status.in_(["pending", "downloading", "uploading"])
+            ).all()
+            for row in rows:
+                task = Task(
+                    task_id=row.task_id,
+                    user_id=row.user_id,
+                    chat_id=row.chat_id,
+                    message_id=row.message_id,
+                    url=row.url,
+                    status=TaskStatus(row.status),
+                    name=row.name or "",
+                    progress_text=row.progress_text or "",
+                    is_aria2=row.is_aria2 or False,
+                    gid=row.gid or "",
+                    progress=row.progress or "0%",
+                )
+                self.tasks[task.task_id] = task
+
+            if rows:
+                db.query(TaskModel).filter(
+                    TaskModel.status.in_(["downloading", "uploading"])
+                ).update({"status": "pending", "progress": "0%"})
+                db.commit()
+        finally:
+            db.close()
 
     def _save_task(self, task: Task):
-        conn = sqlite3.connect(str(self._db_path))
-        conn.execute(
-            "INSERT OR REPLACE INTO tasks (task_id, user_id, chat_id, message_id, url, status, name, progress_text, is_aria2, gid, progress) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (task.task_id, task.user_id, task.chat_id, task.message_id, task.url, task.status.value, task.name, task.progress_text, int(task.is_aria2), task.gid, task.progress),
-        )
-        conn.commit()
-        conn.close()
+        db = SessionLocal()
+        try:
+            model = db.query(TaskModel).filter(TaskModel.task_id == task.task_id).first()
+            if model:
+                model.user_id = task.user_id
+                model.chat_id = task.chat_id
+                model.message_id = task.message_id
+                model.url = task.url
+                model.status = task.status.value
+                model.name = task.name
+                model.progress_text = task.progress_text
+                model.is_aria2 = task.is_aria2
+                model.gid = task.gid
+                model.progress = task.progress
+            else:
+                model = TaskModel(
+                    task_id=task.task_id,
+                    user_id=task.user_id,
+                    chat_id=task.chat_id,
+                    message_id=task.message_id,
+                    url=task.url,
+                    status=task.status.value,
+                    name=task.name,
+                    progress_text=task.progress_text,
+                    is_aria2=task.is_aria2,
+                    gid=task.gid,
+                    progress=task.progress,
+                )
+                db.add(model)
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+        finally:
+            db.close()
 
     def _remove_task_db(self, task_id: str):
-        conn = sqlite3.connect(str(self._db_path))
-        conn.execute("DELETE FROM tasks WHERE task_id = ?", (task_id,))
-        conn.commit()
-        conn.close()
+        db = SessionLocal()
+        try:
+            db.query(TaskModel).filter(TaskModel.task_id == task_id).delete()
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+        finally:
+            db.close()
 
     async def start_updater(self):
         if self.updater_running:
