@@ -1,9 +1,10 @@
 import os
+import sys
 
 import redis.asyncio as aioredis
 from pyrogram import Client
 
-from bot.config import API_HASH, API_ID, BOT_TOKEN, OWNER_ID, REDIS_URL
+from bot.config import API_HASH, API_ID, BOT_TOKEN, DOWNLOAD_DIR, REDIS_URL, validate_config
 from bot.utils.logger import log
 
 
@@ -83,14 +84,21 @@ class MirrorBot(Client):
             log.info("Redis connection closed.")
 
 if __name__ == "__main__":
-    if not BOT_TOKEN or not API_ID or not API_HASH:
-        log.error("Missing BOT_TOKEN, API_ID, or API_HASH. Please check your .env file.")
-        log.info("Skipping bot start due to missing credentials.")
-    else:
-        if OWNER_ID == 0:
-            log.error(
-                "OWNER_ID is not set or is 0! Set OWNER_ID in your .env file to your Telegram user ID. "
-                "Admin commands (/auth, /revoke) will not work without it."
-            )
-        app = MirrorBot()
-        app.run()
+    config_errors = validate_config()
+    if config_errors:
+        log.error("Configuration errors detected:")
+        for err in config_errors:
+            log.error(f"  - {err}")
+        log.info("Skipping bot start due to invalid configuration.")
+        sys.exit(1)
+
+    if not os.path.isdir(DOWNLOAD_DIR):
+        log.warning(f"DOWNLOAD_DIR {DOWNLOAD_DIR} does not exist, creating it")
+        try:
+            os.makedirs(DOWNLOAD_DIR, exist_ok=True)
+        except Exception as e:
+            log.error(f"Failed to create DOWNLOAD_DIR {DOWNLOAD_DIR}: {e}")
+            sys.exit(1)
+
+    app = MirrorBot()
+    app.run()
