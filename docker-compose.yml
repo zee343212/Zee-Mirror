@@ -19,14 +19,19 @@ services:
       test: ["CMD", "python", "-c", "import sqlite3; sqlite3.connect('/app/data/bot.db').execute('SELECT 1')"]
       interval: 30s
       timeout: 10s
+      start_period: 15s
       retries: 3
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 512M
 
   redis:
     image: redis:7-alpine
     container_name: zee_mirror_redis
     restart: unless-stopped
-    ports:
-      - "6379:6379"
+    command: ["redis-server", "--appendonly", "yes"]
     volumes:
       - redis_data:/data
     healthcheck:
@@ -34,6 +39,11 @@ services:
       interval: 15s
       timeout: 5s
       retries: 3
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
 
   aria2c:
     image: p3terx/aria2-pro
@@ -43,12 +53,8 @@ services:
       - RPC_SECRET=${ARIA2C_SECRET:-your_aria2_secret_here}
       - RPC_PORT=6800
       - LISTEN_PORT=6888
-      - PUID=0
-      - PGID=0
-    ports:
-      - "6800:6800"
-      - "6888:6888"
-      - "6888:6888/udp"
+      - PUID=${PUID:-1000}
+      - PGID=${PGID:-1000}
     volumes:
       - ./aria2_config:/config
       - ./downloads:/downloads
@@ -58,6 +64,11 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 512M
 
 volumes:
   redis_data:

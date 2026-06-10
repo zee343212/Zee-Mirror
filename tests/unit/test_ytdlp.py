@@ -1,6 +1,5 @@
-import pytest
 
-from bot.utils.ytdlp import strip_ansi, YtDlpTask
+from bot.utils.ytdlp import YtDlpTask, strip_ansi
 
 
 def test_strip_ansi():

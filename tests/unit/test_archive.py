@@ -4,7 +4,6 @@ import sys
 import pytest
 
 from bot.utils.archive import create_zip, extract_archive
-from bot.utils.cleanup import clean_target
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="requires unix subprocess commands")
 

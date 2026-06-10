@@ -4,14 +4,12 @@ import os
 loop = asyncio.new_event_loop()
 asyncio.set_event_loop(loop)
 
-os.environ["DATABASE_URL"] = "sqlite:///:memory:"
+os.environ["DATABASE_URL"] = "sqlite:///:memory:"  # noqa: E402
 
-import pytest
-from sqlalchemy import create_engine, event
-from sqlalchemy.orm import sessionmaker
+import pytest  # noqa: E402
 
-from bot.database.models import Base
-from bot.database.session import SessionLocal
+from bot.database.models import Base  # noqa: E402
+from bot.database.session import SessionLocal  # noqa: E402
 
 
 @pytest.fixture(autouse=True)

@@ -1,8 +1,7 @@
 import pytest
-from sqlalchemy import text
 
 from bot.database.models import User
-from bot.database.session import get_db, SessionLocal, engine
+from bot.database.session import SessionLocal, get_db
 
 
 def test_get_db_commits_on_success():
@@ -45,7 +44,7 @@ def test_get_db_closes_on_exit():
 
 
 def test_task_ownership_cancel():
-    from bot.core.task_manager import Task, TaskStatus, TaskManager
+    from bot.core.task_manager import Task, TaskManager
 
     TaskManager._instance = None
     tm = TaskManager()
@@ -63,7 +62,7 @@ def test_task_ownership_cancel():
 
 
 def test_get_user_tasks():
-    from bot.core.task_manager import Task, TaskStatus, TaskManager
+    from bot.core.task_manager import Task, TaskManager
 
     TaskManager._instance = None
     tm = TaskManager()
