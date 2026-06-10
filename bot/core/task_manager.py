@@ -36,14 +36,19 @@ class Task:
 
 class TaskManager:
     _instance = None
+    tasks: Dict[str, Task]
+    status_messages: dict
+    updater_running: bool
+    _processes: Dict[str, asyncio.subprocess.Process]
+    _sem: asyncio.Semaphore
 
     def __new__(cls):
         if not cls._instance:
             cls._instance = super().__new__(cls)
-            cls._instance.tasks: Dict[str, Task] = {}
+            cls._instance.tasks = {}
             cls._instance.status_messages = {}
             cls._instance.updater_running = False
-            cls._instance._processes: Dict[str, asyncio.subprocess.Process] = {}
+            cls._instance._processes = {}
             max_conc = int(os.getenv("MAX_CONCURRENT", "3"))
             cls._instance._sem = asyncio.Semaphore(max_conc)
             cls._instance._recover_tasks()

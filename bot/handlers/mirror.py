@@ -15,7 +15,7 @@ async def mirror_cmd(client: Client, message: Message):
     args = message.text.split()
     url = args[1]
 
-    options = {
+    options: dict[str, bool | str] = {
         "zip": "--zip" in args,
         "unzip": "--unzip" in args,
     }

@@ -28,7 +28,7 @@ class TaskResult:
 class TaskExecutor:
 
     @staticmethod
-    async def mirror(url: str, user_id: int, chat_id: int, client, options: dict = None) -> TaskResult:
+    async def mirror(url: str, user_id: int, chat_id: int, client, options: dict | None = None) -> TaskResult:
         async with task_manager.semaphore:
             options = options or {}
             do_zip = options.pop("zip", False)
@@ -113,7 +113,7 @@ class TaskExecutor:
 
                     upload_start_time = time.time()
                     part_name = os.path.basename(part)
-                    from bot.handlers.leech import format_telegram_status
+                    from bot.utils.formatters import format_telegram_status
                     initial_upload_text = format_telegram_status(
                         part_name, 0.0, "0B/s", "0B",
                         get_readable_file_size(os.path.getsize(part)),

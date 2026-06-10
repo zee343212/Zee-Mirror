@@ -14,7 +14,7 @@ class EventType(Enum):
 
 
 class Event:
-    def __init__(self, event_type: EventType, task_id: str, data: dict = None):
+    def __init__(self, event_type: EventType, task_id: str, data: dict | None = None):
         self.event_type = event_type
         self.task_id = task_id
         self.data = data or {}
