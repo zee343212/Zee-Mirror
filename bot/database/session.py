@@ -11,16 +11,8 @@ engine = create_engine(DATABASE_URL, connect_args=connect_args)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 
-def get_db():
-    db = SessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
-
-
 @contextmanager
-def db_session():
+def get_db():
     db = SessionLocal()
     try:
         yield db
@@ -32,6 +24,9 @@ def db_session():
         db.close()
 
 
+db_session = get_db
+
+
 def get_task_db():
     """Convenience function that returns a session for Task operations."""
-    return db_session()
+    return get_db()

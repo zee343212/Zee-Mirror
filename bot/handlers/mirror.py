@@ -22,7 +22,9 @@ async def mirror_cmd(client: Client, message: Message):
     if "--select" in args:
         idx = args.index("--select")
         if idx + 1 < len(args):
-            options["select-file"] = args[idx + 1]
+            val = args[idx + 1]
+            if val.isdigit():
+                options["select-file"] = val
 
     await message.reply_text(f"✅ **Added to Queue:** `{url}`")
 

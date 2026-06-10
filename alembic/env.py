@@ -8,12 +8,17 @@ from alembic import context
 # access to the values within the .ini file in use.
 config = context.config
 
+# Allow DATABASE_URL env var to override alembic.ini
+import os
+db_url = os.environ.get("DATABASE_URL")
+if db_url:
+    config.set_main_option("sqlalchemy.url", db_url)
+
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-import os
 import sys
 
 # Add the project root directory to the Python path

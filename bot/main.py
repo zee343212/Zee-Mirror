@@ -1,9 +1,10 @@
 import os
+import sys
 
 import redis.asyncio as aioredis
 from pyrogram import Client
 
-from bot.config import API_HASH, API_ID, BOT_TOKEN, REDIS_URL
+from bot.config import API_HASH, API_ID, BOT_TOKEN, OWNER_ID, REDIS_URL
 from bot.utils.logger import log
 
 
@@ -33,7 +34,6 @@ class MirrorBot(Client):
             from alembic.command import upgrade as alembic_upgrade, stamp as alembic_stamp
             from alembic.config import Config as AlembicConfig
             from bot.database.session import engine
-            from bot.database.models import Base
             alembic_cfg = AlembicConfig("alembic.ini")
             try:
                 alembic_upgrade(alembic_cfg, "head")
@@ -49,18 +49,6 @@ class MirrorBot(Client):
                     alembic_upgrade(alembic_cfg, "head")
                 else:
                     raise
-            from sqlalchemy import inspect
-            inspector = inspect(engine)
-            try:
-                columns = [col['name'] for col in inspector.get_columns('tasks')]
-                if 'task_id' not in columns:
-                    log.warning("Tasks table schema outdated. Recreating...")
-                    from bot.database.models import Task as TaskModel
-                    TaskModel.__table__.drop(engine)
-                    Base.metadata.create_all(engine)
-                    log.info("Tasks table recreated with new schema.")
-            except Exception:
-                Base.metadata.create_all(engine)
             log.info("Database migrations up to date.")
         except Exception as e:
             log.warning(f"Migration error: {e}")
@@ -100,11 +88,10 @@ if __name__ == "__main__":
         log.error("Missing BOT_TOKEN, API_ID, or API_HASH. Please check your .env file.")
         log.info("Skipping bot start due to missing credentials.")
     else:
-        from bot.config import OWNER_ID
         if OWNER_ID == 0:
-            log.warning(
-                "OWNER_ID is not set! Admin commands will not work "
-                "and no one will have authorization by default."
+            log.error(
+                "OWNER_ID is not set or is 0! Set OWNER_ID in your .env file to your Telegram user ID. "
+                "Admin commands (/auth, /revoke) will not work without it."
             )
         app = MirrorBot()
         app.run()

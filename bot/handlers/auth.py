@@ -23,15 +23,14 @@ async def auth_cmd(client: Client, message: Message):
         await message.reply_text("❌ Invalid User ID")
         return
 
-    db = next(get_db())
-    user = db.query(User).filter(User.telegram_id == user_id).first()
-    if not user:
-        user = User(telegram_id=user_id, is_authorized=True)
-        db.add(user)
-    else:
-        user.is_authorized = True
+    with get_db() as db:
+        user = db.query(User).filter(User.telegram_id == user_id).first()
+        if not user:
+            user = User(telegram_id=user_id, is_authorized=True)
+            db.add(user)
+        else:
+            user.is_authorized = True
 
-    db.commit()
     await message.reply_text(f"✅ User `{user_id}` has been authorized.")
 
 @Client.on_message(filters.command("revoke") & filters.private & owner_filter)
@@ -46,12 +45,12 @@ async def revoke_cmd(client: Client, message: Message):
         await message.reply_text("❌ Invalid User ID")
         return
 
-    db = next(get_db())
-    user = db.query(User).filter(User.telegram_id == user_id).first()
-    if not user:
-        await message.reply_text(f"❌ User `{user_id}` not found in database.")
-        return
+    with get_db() as db:
+        user = db.query(User).filter(User.telegram_id == user_id).first()
+        if not user:
+            await message.reply_text(f"❌ User `{user_id}` not found in database.")
+            return
 
-    user.is_authorized = False
-    db.commit()
+        user.is_authorized = False
+
     await message.reply_text(f"✅ User `{user_id}` authorization revoked.")

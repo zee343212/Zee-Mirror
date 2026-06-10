@@ -41,6 +41,9 @@ async def clone_cmd(client: Client, message: Message):
         return
 
     src_path = message.command[1]
+    if src_path.startswith('-'):
+        await message.reply_text("❌ Invalid path: argument looks like a flag.")
+        return
     await message.reply_text(f"✅ **Added to Queue:** `{src_path}`")
 
     result = await TaskExecutor.clone(

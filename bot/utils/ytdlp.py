@@ -60,6 +60,7 @@ def extract_and_download(task: YtDlpTask):
         'noplaylist': True,
         'quiet': True,
         'no_color': True,
+        'restrictfilenames': True,
         'progress_hooks': [progress_hook]
     }
 
@@ -72,6 +73,10 @@ def extract_and_download(task: YtDlpTask):
                 final_filename = info['requested_downloads'][0]['filepath']
             elif 'filepath' in info:
                 final_filename = info['filepath']
+
+            final_filename = os.path.realpath(os.path.normpath(final_filename))
+            if not final_filename.startswith('/downloads/'):
+                raise ValueError(f"Path traversal detected: {final_filename}")
 
             task.file_path = final_filename
             task.name = os.path.basename(final_filename)

@@ -138,7 +138,7 @@ class TaskManager:
         self.updater_running = True
         asyncio.create_task(self._status_updater_loop())
 
-    def get_global_status_text(self) -> str:
+    def get_global_status_text(self, user_id: int | None = None) -> str:
         from bot.utils.aria2 import aria2
         from bot.utils.formatters import format_aria2_status
 
@@ -156,7 +156,8 @@ class TaskManager:
             except Exception:
                 pass
 
-        for t in self.get_all_tasks():
+        tasks = self.get_user_tasks(user_id) if user_id is not None else self.get_all_tasks()
+        for t in tasks:
             if t.task_id not in aria2_gids:
                 has_tasks = True
                 if t.progress_text:
@@ -172,18 +173,19 @@ class TaskManager:
 
         return text if has_tasks else "No active tasks."
 
-    async def send_or_update_status_message(self, client, chat_id):
-        text = self.get_global_status_text()
+    async def send_or_update_status_message(self, client, chat_id, user_id: int | None = None):
+        text = self.get_global_status_text(user_id=user_id)
 
         if chat_id in self.status_messages:
             try:
-                await self.status_messages[chat_id].delete()
+                msg, _ = self.status_messages[chat_id]
+                await msg.delete()
             except Exception:
                 pass
 
         msg = await client.send_message(chat_id, text)
         msg.last_text = text
-        self.status_messages[chat_id] = msg
+        self.status_messages[chat_id] = (msg, user_id or chat_id)
 
     async def _status_updater_loop(self):
         from bot.utils.logger import log
@@ -194,9 +196,8 @@ class TaskManager:
                 if not self.status_messages:
                     continue
 
-                text = self.get_global_status_text()
-
-                for chat_id, msg in list(self.status_messages.items()):
+                for chat_id, (msg, uid) in list(self.status_messages.items()):
+                    text = self.get_global_status_text(user_id=uid)
                     last_t = getattr(msg, 'last_text', '')
                     if text != last_t:
                         try:
@@ -218,11 +219,13 @@ class TaskManager:
         self._save_task(task)
         return task.task_id
 
-    def cancel_task(self, task_id: str) -> bool:
+    def cancel_task(self, task_id: str, user_id: int | None = None) -> bool:
         if task_id not in self.tasks:
             return False
 
         task = self.tasks[task_id]
+        if user_id is not None and task.user_id != user_id:
+            return False
         task.cancel_event.set()
         task.status = TaskStatus.CANCELLED
 

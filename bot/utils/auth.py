@@ -15,15 +15,15 @@ def authorized_only(func):
         if user_id == OWNER_ID:
             return await func(client, message)
 
-        db = next(get_db())
-        user = db.query(User).filter(
-            User.telegram_id == user_id,
-            User.is_authorized.is_(True)
-        ).first()
+        with get_db() as db:
+            user = db.query(User).filter(
+                User.telegram_id == user_id,
+                User.is_authorized.is_(True)
+            ).first()
 
-        if not user:
-            await message.reply_text("⛔ Kamu tidak memiliki izin menggunakan bot ini.")
-            return
+            if not user:
+                await message.reply_text("⛔ Kamu tidak memiliki izin menggunakan bot ini.")
+                return
 
         return await func(client, message)
     return wrapper

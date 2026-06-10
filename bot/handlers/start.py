@@ -8,16 +8,12 @@ from bot.utils.logger import log
 
 @Client.on_message(filters.command("start") & filters.private)
 async def start_cmd(client: Client, message: Message):
-    db = next(get_db())
-    try:
+    with get_db() as db:
         user = db.query(User).filter(User.telegram_id == message.from_user.id).first()
         if not user:
             user = User(telegram_id=message.from_user.id)
             db.add(user)
-            db.commit()
             log.info(f"New user registered: {message.from_user.id}")
-    finally:
-        db.close()
 
     await message.reply_text(
         "👋 Welcome to Zee-Mirror Bot!\n\n"

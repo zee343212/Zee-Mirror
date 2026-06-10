@@ -3,6 +3,7 @@ from pyrogram.types import Message
 
 from bot.utils.aria2 import aria2
 from bot.utils.auth import authorized_only
+from bot.utils.logger import log
 
 
 @Client.on_message(filters.command("cancel") & filters.private)
@@ -13,14 +14,15 @@ async def cancel_cmd(client: Client, message: Message):
         return
 
     gid = message.command[1]
+    user_id = message.from_user.id
 
     from bot.core.task_manager import task_manager
-    if task_manager.cancel_task(gid):
-        await message.reply_text(f"✅ Task `{gid}` cancelled (task manager).")
+    if task_manager.cancel_task(gid, user_id=user_id):
+        await message.reply_text(f"✅ Task `{gid}` cancelled.")
         return
 
     if not aria2.api:
-        await message.reply_text("❌ Task not found in TaskManager and Aria2c RPC is not connected.")
+        await message.reply_text("❌ Task not found and Aria2c RPC is not connected.")
         return
 
     try:
@@ -31,4 +33,5 @@ async def cancel_cmd(client: Client, message: Message):
         else:
             await message.reply_text(f"❌ Task `{gid}` not found.")
     except Exception as e:
-        await message.reply_text(f"❌ Failed to cancel: {e}")
+        log.error(f"Cancel failed for task {gid}: {e}")
+        await message.reply_text("❌ Failed to cancel the task.")
