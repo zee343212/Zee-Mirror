@@ -25,6 +25,16 @@ class MirrorBot(Client):
         except Exception as e:
             log.warning(f"Failed to connect to Redis (normal during local test without Redis running): {e}")
 
+        log.info("Running database migrations...")
+        try:
+            from alembic.config import Config as AlembicConfig
+            from alembic.command import upgrade as alembic_upgrade
+            alembic_cfg = AlembicConfig("alembic.ini")
+            alembic_upgrade(alembic_cfg, "head")
+            log.info("Database migrations up to date.")
+        except Exception as e:
+            log.warning(f"Migration failed (may be normal for first run): {e}")
+
         log.info("Starting Pyrogram Client...")
         await super().start()
         
