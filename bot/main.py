@@ -38,8 +38,15 @@ class MirrorBot(Client):
             except Exception as e:
                 err_str = str(e)
                 if "Can't locate revision" in err_str and "identified by" in err_str:
-                    log.warning(f"Stale migration revision detected, re-stamping: {e}")
-                    alembic_stamp(alembic_cfg, "head")
+                    log.warning(f"Stale alembic_version entry detected, resetting: {e}")
+                    from sqlalchemy import text as sa_text
+                    from alembic.script import ScriptDirectory
+                    from bot.database.session import engine
+                    with engine.connect() as conn:
+                        conn.execute(sa_text("DROP TABLE IF EXISTS alembic_version"))
+                        conn.commit()
+                    head_revision = ScriptDirectory.from_config(alembic_cfg).get_current_head()
+                    alembic_stamp(alembic_cfg, head_revision)
                     alembic_upgrade(alembic_cfg, "head")
                 else:
                     raise
