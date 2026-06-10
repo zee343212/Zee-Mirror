@@ -186,14 +186,19 @@ class TaskManager:
             try:
                 downloads = aria2.api.get_downloads()
                 for dl in downloads:
+                    task = self.tasks.get(dl.gid)
+                    if task and task.status not in (TaskStatus.DOWNLOADING, TaskStatus.PENDING):
+                        continue
                     has_tasks = True
                     text += format_aria2_status(dl) + "\n\n"
-                aria2_gids = [dl.gid for dl in downloads]
+                    aria2_gids.append(dl.gid)
             except Exception:
                 pass
 
         tasks = self.get_user_tasks(user_id) if user_id is not None else self.get_all_tasks()
         for t in tasks:
+            if t.status == TaskStatus.CANCELLED:
+                continue
             if t.task_id not in aria2_gids:
                 has_tasks = True
                 if t.progress_text:

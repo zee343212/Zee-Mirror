@@ -36,3 +36,23 @@ async def cancel_cmd(client: Client, message: Message):
     except Exception as e:
         log.error(f"Cancel failed for task {gid}: {e}")
         await message.reply_text("❌ Failed to cancel the task.")
+
+@Client.on_message(filters.command("cancel_all") & filters.private)
+@authorized_only
+@rate_limit
+async def cancel_all_cmd(client: Client, message: Message):
+    user_id = message.from_user.id
+    from bot.core.task_manager import task_manager
+    user_tasks = task_manager.get_user_tasks(user_id)
+    
+    if not user_tasks:
+        await message.reply_text("❌ No active tasks found for you.")
+        return
+
+    count = 0
+    for t in user_tasks:
+        if task_manager.cancel_task(t.task_id, user_id=user_id):
+            count += 1
+
+    await message.reply_text(f"✅ Cancelled {count} task(s).")
+

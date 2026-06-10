@@ -18,7 +18,11 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    op.add_column('users', sa.Column('is_authorized', sa.Boolean(), nullable=True))
+    bind = op.get_bind()
+    inspector = sa.inspect(bind)
+    has_column = any(col['name'] == 'is_authorized' for col in inspector.get_columns('users'))
+    if not has_column:
+        op.add_column('users', sa.Column('is_authorized', sa.Boolean(), nullable=True))
     op.execute("UPDATE users SET is_authorized = 0 WHERE is_authorized IS NULL")
 
 

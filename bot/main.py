@@ -98,6 +98,7 @@ class MirrorBot(Client):
             BotCommand("jd", "Download using JDownloader2 engine"),
             BotCommand("status", "Check active downloads"),
             BotCommand("cancel", "Cancel an active download"),
+            BotCommand("cancel_all", "Cancel all active downloads"),
             BotCommand("stats", "Bot usage statistics"),
         ])
         log.info("Bot commands menu updated.")

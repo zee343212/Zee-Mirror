@@ -97,9 +97,14 @@ class TaskExecutor:
         start_time = time.time()
         result = await TaskExecutor._poll_aria2_download(task, download, client, chat_id, start_time)
 
+        if result.success:
+            download = aria2.get_download(task.task_id) or download
+            task.name = download.name
+
         if result.success and (do_zip or do_unzip):
             file_path = os.path.join(download.dir, download.name)
             if not await _ensure_disk_space(file_path):
+                task_manager.remove_task(task.task_id)
                 return TaskResult(success=False, message="❌ Insufficient disk space for archive operation")
             if do_zip:
                 task_manager.update_task_progress(task.task_id, "**🗜 Zipping file/folder...**")
@@ -151,8 +156,11 @@ class TaskExecutor:
         if not result.success:
             return result
 
+        download = aria2.get_download(task.task_id) or download
+        task.name = download.name
         file_path = os.path.join(download.dir, download.name)
         if not await _ensure_disk_space(file_path):
+            task_manager.remove_task(task.task_id)
             return TaskResult(success=False, message=f"❌ Insufficient disk space for split operation on `{file_path}`")
 
         await task_manager.update_task_progress(task.task_id, "**✂️ Checking file size for splitting...**")
@@ -402,6 +410,7 @@ class TaskExecutor:
         upload_start_time = time.time()
 
         if not await _ensure_disk_space(file_path):
+            task_manager.remove_task(task.task_id)
             return TaskResult(success=False, message=f"❌ Insufficient disk space for upload of `{download.name}`")
 
         reporter = RcloneProgressReporter(task, task_manager, download.name, upload_start_time)
@@ -417,6 +426,7 @@ class TaskExecutor:
         )
 
         if task.cancel_event.is_set():
+            task_manager.remove_task(task.task_id)
             return TaskResult(success=False, message=f"❌ Upload cancelled: `{download.name}`")
 
         if success:
@@ -444,6 +454,7 @@ class TaskExecutor:
             return TaskResult(success=True, message=msg, keyboard=keyboard)
 
         stats_tracker.record_task_failed(f"Upload failed for {download.name}")
+        task_manager.remove_task(task.task_id)
         return TaskResult(success=False, message=f"❌ Upload failed for: `{download.name}`")
 
     @staticmethod
@@ -464,6 +475,7 @@ class TaskExecutor:
         )
 
         if tm_task.cancel_event.is_set():
+            task_manager.remove_task(tm_task.task_id)
             return TaskResult(success=False, message=f"❌ Upload cancelled: `{ytdl_task.name}`")
 
         if success:
@@ -487,4 +499,5 @@ class TaskExecutor:
             return TaskResult(success=True, message=msg, keyboard=keyboard)
 
         stats_tracker.record_task_failed(f"Upload failed for {ytdl_task.name}")
+        task_manager.remove_task(tm_task.task_id)
         return TaskResult(success=False, message=f"❌ Upload failed for: `{ytdl_task.name}`")
