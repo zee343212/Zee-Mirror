@@ -74,6 +74,7 @@ class TaskManager:
         self._progress_dirty: set[str] = set()
         self._progress_batch_interval: float = 2.0
         self._last_progress_flush: float = 0.0
+        self._status_error_count: int = 0
         self._recover_tasks()
 
     def _recover_tasks(self):
@@ -204,15 +205,21 @@ class TaskManager:
                 if t.progress_text:
                     text += f"{t.progress_text}\n\n"
                 else:
+                    display_name = t.name or (t.url[:60] + "..." if t.url and len(t.url) > 60 else t.url)
                     text += (
-                        f"**Task:** `{t.name or t.url}`\n"
+                        f"**Task:** `{display_name}`\n"
                         f"**Status:** {t.status.value.upper()}\n"
                         f"**Progress:** {t.progress}\n"
                         f"**ID:** `{t.task_id}`\n\n"
                         f"/cancel {t.task_id}\n\n"
                     )
 
-        return text if has_tasks else "No active tasks."
+        if has_tasks:
+            if len(text) > 4000:
+                text = text[:3997] + "..."
+        else:
+            text = "No active tasks."
+        return text
 
     async def send_or_update_status_message(self, client, chat_id, user_id: int | None = None):
         text = self.get_global_status_text(user_id=user_id)
@@ -253,8 +260,13 @@ class TaskManager:
                             self.status_messages[chat_id] = (msg, uid, text)
                         elif "message to edit not found" in err_str or "message to delete" in err_str:
                             to_remove.append(chat_id)
+                        elif "message_too_long" in err_str:
+                            log.warning(f"Status message too long for chat {chat_id}, truncating")
+                            self.status_messages[chat_id] = (msg, uid, text[:500])
                         else:
-                            log.error(f"Error editing status message: {e}")
+                            self._status_error_count += 1
+                            if self._status_error_count <= 3 or self._status_error_count % 10 == 0:
+                                log.error(f"Error editing status message: {e}")
 
                 for chat_id in to_remove:
                     self.status_messages.pop(chat_id, None)

@@ -97,7 +97,7 @@ class Aria2Wrapper:
         try:
             return self.api.get_download(gid)
         except Exception as e:
-            log.error(f"Error getting download {gid}: {e}")
+            log.warning(f"Download {gid} not found in Aria2 (may have completed): {e}")
             return None
 
 
