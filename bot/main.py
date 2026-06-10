@@ -4,8 +4,31 @@ import sys
 import redis.asyncio as aioredis
 from pyrogram import Client
 
-from bot.config import API_HASH, API_ID, BOT_TOKEN, DOWNLOAD_DIR, REDIS_URL, validate_config
+from bot.config import (
+    API_HASH, API_ID, BOT_TOKEN, DATABASE_URL, DOWNLOAD_DIR,
+    REDIS_URL, RCLONE_CONFIG_FILE, RCLONE_DESTINATION, validate_config,
+)
 from bot.utils.logger import log
+
+
+def _log_startup_audit():
+    safe_config = {
+        "BOT_TOKEN": f"{BOT_TOKEN[:8]}...{BOT_TOKEN[-4:]}" if len(BOT_TOKEN) > 12 else "***",
+        "API_ID": API_ID,
+        "OWNER_ID": int(os.getenv("OWNER_ID", "0")),
+        "DATABASE_URL": DATABASE_URL.split("://")[0] + "://***",
+        "REDIS_URL": REDIS_URL.split("://")[0] + "://***",
+        "DOWNLOAD_DIR": DOWNLOAD_DIR,
+        "RCLONE_DESTINATION": RCLONE_DESTINATION,
+        "RCLONE_CONFIG_EXISTS": os.path.exists(RCLONE_CONFIG_FILE),
+        "DOWNLOAD_DIR_EXISTS": os.path.isdir(DOWNLOAD_DIR),
+        "LOG_LEVEL": os.getenv("LOG_LEVEL", "INFO"),
+        "LOG_FORMAT": os.getenv("LOG_FORMAT", "text"),
+        "MAX_TASKS": int(os.getenv("MAX_TASKS", "50")),
+        "MAX_CONCURRENT": int(os.getenv("MAX_CONCURRENT", "3")),
+        "MAX_UPLOADS": int(os.getenv("MAX_UPLOADS", "2")),
+    }
+    log.info(f"Startup config audit: {safe_config}")
 
 
 class MirrorBot(Client):
@@ -23,9 +46,14 @@ class MirrorBot(Client):
     async def start(self):
         log.info("Starting Redis connection...")
         try:
-            self.redis = await aioredis.from_url(REDIS_URL, decode_responses=True)
+            redis_pool_size = int(os.getenv("REDIS_POOL_SIZE", "10"))
+            self.redis = await aioredis.from_url(
+                REDIS_URL, decode_responses=True,
+                max_connections=redis_pool_size,
+                socket_keepalive=True,
+            )
             await self.redis.ping()
-            log.info("Connected to Redis successfully.")
+            log.info(f"Connected to Redis successfully (pool size={redis_pool_size}).")
         except Exception as e:
             log.warning(f"Failed to connect to Redis (normal during local test without Redis running): {e}")
 
@@ -69,7 +97,8 @@ class MirrorBot(Client):
             BotCommand("clone", "Clone a GDrive folder/file (Server-side)"),
             BotCommand("jd", "Download using JDownloader2 engine"),
             BotCommand("status", "Check active downloads"),
-            BotCommand("cancel", "Cancel an active download")
+            BotCommand("cancel", "Cancel an active download"),
+            BotCommand("stats", "Bot usage statistics"),
         ])
         log.info("Bot commands menu updated.")
 
@@ -84,6 +113,7 @@ class MirrorBot(Client):
             log.info("Redis connection closed.")
 
 if __name__ == "__main__":
+    _log_startup_audit()
     config_errors = validate_config()
     if config_errors:
         log.error("Configuration errors detected:")

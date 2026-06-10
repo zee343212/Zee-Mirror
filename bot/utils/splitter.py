@@ -4,7 +4,7 @@ import os
 from bot.utils.logger import log
 
 
-async def split_file(file_path, split_size=1900*1024*1024):
+async def split_file(file_path: str, split_size: int = 1900*1024*1024) -> list[str]:
     file_size = os.path.getsize(file_path)
     if file_size <= split_size:
         return [file_path]

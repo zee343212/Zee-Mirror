@@ -10,9 +10,32 @@ URL_REGEX = re.compile(
     re.IGNORECASE,
 )
 
+VALID_SCHEMES = {"http", "https", "magnet", "torrent"}
+_PATH_TRAVERSAL_PATTERN = re.compile(r'(\.\./|\.\.\\)')
+
+
+def sanitize_url(url: str) -> str:
+    url = url.strip()
+    url = url.replace(" ", "%20")
+    if _PATH_TRAVERSAL_PATTERN.search(url):
+        log.warning(f"Path traversal detected in URL: {url[:80]}")
+        return ""
+    return url
+
 
 def validate_url(url: str) -> bool:
-    return bool(URL_REGEX.match(url.strip()))
+    url = url.strip()
+    match = URL_REGEX.match(url)
+    if not match:
+        return False
+    matched = match.group(1)
+    if matched.startswith("https://") or matched.startswith("http://"):
+        return True
+    if matched.startswith("magnet:"):
+        return True
+    if matched.startswith("torrent:"):
+        return True
+    return False
 
 
 class Aria2Wrapper:
@@ -41,12 +64,17 @@ class Aria2Wrapper:
                 f"{e}"
             )
 
-    def add_download(self, url: str, options=None):
+    def add_download(self, url: str, options: dict | None = None) -> object | None:
         if options is None:
             options = {}
 
+        url = sanitize_url(url)
+        if not url:
+            log.error("Rejected URL after sanitization")
+            return None
+
         if not validate_url(url):
-            log.error(f"Invalid URL format: {url}")
+            log.error(f"Invalid URL format: {url[:80]}")
             return None
 
         try:
@@ -63,7 +91,7 @@ class Aria2Wrapper:
             log.error(f"Failed to add download: {e}")
             return None
 
-    def get_download(self, gid):
+    def get_download(self, gid: str) -> object | None:
         if not self.api:
             return None
         try:

@@ -18,7 +18,7 @@ ARIA2C_SECRET = os.getenv("ARIA2C_SECRET", "")
 ARIA2C_HOST = os.getenv("ARIA2C_HOST", "aria2c")
 ARIA2C_PORT = int(os.getenv("ARIA2C_PORT", "6800"))
 
-RCLONE_CONFIG_FILE = os.getenv("RCLONE_CONFIG_FILE", "/app/rclone.conf")
+RCLONE_CONFIG_FILE = os.getenv("RCLONE_CONFIG_FILE", "/app/config/rclone.conf")
 RCLONE_DESTINATION = os.getenv("RCLONE_DESTINATION", "gdrive:")
 
 JD_EMAIL = os.getenv("JD_EMAIL", "")

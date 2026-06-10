@@ -1,4 +1,5 @@
 import time
+from typing import Any
 
 
 def create_progress_bar(percentage: float, length: int = 10) -> str:
@@ -8,7 +9,7 @@ def create_progress_bar(percentage: float, length: int = 10) -> str:
     p_str += "□" * (length - cFull)
     return f"[{p_str}]"
 
-def get_time_elapsed(start_time: float) -> str:
+def get_time_elapsed(start_time: float | None) -> str:
     if not start_time:
         return "00:00:00"
     elapsed = int(time.time() - start_time)
@@ -16,7 +17,7 @@ def get_time_elapsed(start_time: float) -> str:
     minutes, seconds = divmod(remainder, 60)
     return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
 
-def get_readable_file_size(size_in_bytes):
+def get_readable_file_size(size_in_bytes: float | int | None) -> str:
     if not size_in_bytes:
         return "0B"
     size_in_bytes = float(size_in_bytes)
@@ -27,7 +28,7 @@ def get_readable_file_size(size_in_bytes):
         index += 1
     return f"{size_in_bytes:.2f} {units[index]}"
 
-def format_aria2_status(dl, start_time=None) -> str:
+def format_aria2_status(dl: Any, start_time: float | None = None) -> str:
     percentage = dl.progress
     bar = create_progress_bar(percentage, 10)
 
@@ -47,7 +48,10 @@ def format_aria2_status(dl, start_time=None) -> str:
 
     return text
 
-def format_rclone_status(name, percentage, speed, uploaded, total, eta, start_time=None) -> str:
+def format_rclone_status(
+    name: str, percentage: float, speed: str, uploaded: str,
+    total: str, eta: str, start_time: float | None = None,
+) -> str:
     bar = create_progress_bar(percentage, 10)
 
     text = (
@@ -61,7 +65,10 @@ def format_rclone_status(name, percentage, speed, uploaded, total, eta, start_ti
 
     return text
 
-def format_telegram_status(name, percentage, speed, uploaded, total, eta, start_time=None) -> str:
+def format_telegram_status(
+    name: str, percentage: float, speed: str, uploaded: str,
+    total: str, eta: str, start_time: float | None = None,
+) -> str:
     bar = create_progress_bar(percentage, 10)
     elapsed = get_time_elapsed(start_time)
     return (
@@ -74,7 +81,7 @@ def format_telegram_status(name, percentage, speed, uploaded, total, eta, start_
         f"**Elapsed:** {elapsed}\n"
     )
 
-def format_ytdl_status(task) -> str:
+def format_ytdl_status(task: Any) -> str:
     bar = create_progress_bar(task.progress_percentage, 10)
 
     text = (

@@ -23,7 +23,7 @@ class YtDlpTask:
         self.file_path = None
         self.start_time = time.time()
 
-def strip_ansi(text):
+def strip_ansi(text: str) -> str:
     ansi_escape = re.compile(r'\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])')
     return ansi_escape.sub('', text)
 

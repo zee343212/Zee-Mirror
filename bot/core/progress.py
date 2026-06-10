@@ -30,9 +30,8 @@ class TelegramUploadProgress:
     async def __call__(self, current, total):
         try:
             if self.task.cancel_event.is_set():
-                from pyrogram.client import Client
-                Client.stop_transmission()
-                return
+                from pyrogram.errors import StopTransmission
+                raise StopTransmission()
             now = time.time()
             if now - self.last_update_time < 3:
                 return

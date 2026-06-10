@@ -4,7 +4,7 @@ import os
 from bot.utils.logger import log
 
 
-async def create_zip(source_path, dest_zip_path=None):
+async def create_zip(source_path: str, dest_zip_path: str | None = None) -> str | None:
     if not dest_zip_path:
         dest_zip_path = source_path + ".zip"
 
@@ -26,7 +26,7 @@ async def create_zip(source_path, dest_zip_path=None):
         return None
 
 
-async def extract_archive(archive_path, dest_dir=None):
+async def extract_archive(archive_path: str, dest_dir: str | None = None) -> str | None:
     if not dest_dir:
         dest_dir = os.path.splitext(archive_path)[0]
 

@@ -1,3 +1,4 @@
+import os
 from contextlib import contextmanager
 
 from sqlalchemy import create_engine
@@ -5,9 +6,24 @@ from sqlalchemy.orm import sessionmaker
 
 from bot.config import DATABASE_URL
 
-connect_args = {"check_same_thread": False} if "sqlite" in DATABASE_URL else {}
+POOL_SIZE = int(os.getenv("DB_POOL_SIZE", "10"))
+MAX_OVERFLOW = int(os.getenv("DB_MAX_OVERFLOW", "20"))
+POOL_RECYCLE = int(os.getenv("DB_POOL_RECYCLE", "3600"))
 
-engine = create_engine(DATABASE_URL, connect_args=connect_args, pool_pre_ping=True)
+_is_sqlite = "sqlite" in DATABASE_URL
+
+connect_args = {"check_same_thread": False} if _is_sqlite else {}
+
+engine_kwargs = {
+    "connect_args": connect_args,
+    "pool_pre_ping": True,
+}
+if not _is_sqlite:
+    engine_kwargs["pool_size"] = POOL_SIZE
+    engine_kwargs["max_overflow"] = MAX_OVERFLOW
+    engine_kwargs["pool_recycle"] = POOL_RECYCLE
+
+engine = create_engine(DATABASE_URL, **engine_kwargs)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 

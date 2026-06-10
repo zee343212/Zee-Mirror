@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Dict, List, Optional
 
+from bot.core.stats import stats_tracker
 from bot.database.models import Task as TaskModel
 from bot.database.session import SessionLocal, update_task_progress_fields
 
@@ -70,6 +71,9 @@ class TaskManager:
         max_uploads = int(os.getenv("MAX_UPLOADS", "2"))
         self._sem = asyncio.Semaphore(max_conc)
         self._upload_sem = asyncio.Semaphore(max_uploads)
+        self._progress_dirty: set[str] = set()
+        self._progress_batch_interval: float = 2.0
+        self._last_progress_flush: float = 0.0
         self._recover_tasks()
 
     def _recover_tasks(self):
@@ -259,22 +263,36 @@ class TaskManager:
                     log.warning(f"Status updater backing off {backoff}s after {consecutive_errors} errors")
                     await asyncio.sleep(backoff)
 
-    async def update_task_progress(self, task_id, text):
+    async def update_task_progress(self, task_id: str, text: str) -> None:
         if task_id not in self.tasks:
             return
         self.tasks[task_id].progress_text = text
-        update_task_progress_fields(
-            task_id=task_id,
-            progress_text=text,
-            progress=self.tasks[task_id].progress,
-            status=self.tasks[task_id].status.value,
-        )
+        self._progress_dirty.add(task_id)
+        self._flush_progress_batch()
+
+    def _flush_progress_batch(self) -> None:
+        now = time.time()
+        if now - self._last_progress_flush < self._progress_batch_interval:
+            return
+        self._last_progress_flush = now
+        for task_id in list(self._progress_dirty):
+            task = self.tasks.get(task_id)
+            if not task:
+                continue
+            update_task_progress_fields(
+                task_id=task_id,
+                progress_text=task.progress_text,
+                progress=task.progress,
+                status=task.status.value,
+            )
+        self._progress_dirty.clear()
 
     def add_task(self, task: Task) -> Optional[str]:
         if len(self.tasks) >= MAX_TASKS:
             return None
         self.tasks[task.task_id] = task
         self._save_task(task)
+        stats_tracker.record_task_created(task.user_id)
         return task.task_id
 
     def cancel_task(self, task_id: str, user_id: int) -> bool:
@@ -286,6 +304,7 @@ class TaskManager:
             return False
         task.cancel_event.set()
         task.status = TaskStatus.CANCELLED
+        stats_tracker.record_task_cancelled()
 
         if task.is_aria2 and task.gid:
             try:

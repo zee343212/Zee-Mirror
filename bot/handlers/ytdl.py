@@ -2,11 +2,12 @@ from pyrogram import Client, filters
 from pyrogram.types import Message
 
 from bot.core.task_executor import TaskExecutor
-from bot.utils.auth import authorized_only
+from bot.utils.auth import authorized_only, rate_limit
 
 
 @Client.on_message(filters.command("ytdl") & filters.private)
 @authorized_only
+@rate_limit
 async def ytdl_cmd(client: Client, message: Message):
     if len(message.command) < 2:
         await message.reply_text("Usage: /ytdl [url]")

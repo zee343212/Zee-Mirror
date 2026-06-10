@@ -22,4 +22,5 @@ select = ["E", "F", "W", "I"]
 python_version = "3.11"
 strict = false
 ignore_missing_imports = true
+warn_unused_ignores = true
 plugins = ["sqlalchemy.ext.mypy.plugin"]

@@ -2,14 +2,15 @@ from pyrogram import Client, filters
 from pyrogram.types import Message
 
 from bot.core.task_executor import TaskExecutor
-from bot.utils.auth import authorized_only
+from bot.utils.auth import authorized_only, rate_limit
 
 
 @Client.on_message(filters.command("mirror") & filters.private)
 @authorized_only
+@rate_limit
 async def mirror_cmd(client: Client, message: Message):
     if len(message.command) < 2:
-        await message.reply_text("Usage: /mirror [url] [--zip] [--unzip]")
+        await message.reply_text("Usage: /mirror [url] [--zip] [--unzip] [--select n]")
         return
 
     args = message.text.split()

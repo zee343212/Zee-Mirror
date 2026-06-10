@@ -4,12 +4,13 @@ from pyrogram import Client, filters
 from pyrogram.types import Message
 
 from bot.core.task_manager import Task, TaskStatus, task_manager
-from bot.utils.auth import authorized_only
+from bot.utils.auth import authorized_only, rate_limit
 from bot.utils.jd2 import jd2
 
 
 @Client.on_message(filters.command("jd") & filters.private)
 @authorized_only
+@rate_limit
 async def jd2_cmd(client: Client, message: Message):
     if len(message.command) < 2:
         await message.reply_text("Usage: /jd [url]")
@@ -35,7 +36,9 @@ async def jd2_cmd(client: Client, message: Message):
         url=url,
         status=TaskStatus.PENDING,
     )
-    task_manager.add_task(tm_task)
+    if task_manager.add_task(tm_task) is None:
+        await msg.edit_text("❌ Task queue is full. Try again later.")
+        return
 
     try:
         success = jd2.add_links(url)

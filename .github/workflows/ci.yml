@@ -37,6 +37,11 @@ jobs:
       - name: Test with pytest
         run: pytest tests/ -v
 
+      - name: Dependency audit
+        run: |
+          pip install pip-audit
+          pip-audit --strict --requirement requirements.txt || echo "Audit found issues (non-blocking)"
+
   docker-build:
     runs-on: ubuntu-latest
     steps:

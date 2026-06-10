@@ -54,5 +54,5 @@ def check_disk_space(path: str, required_bytes: int, min_free_bytes: int = 500 *
         return False
 
 
-def clean_target(path):
-    safe_clean_target(path)
+def clean_target(path: str | None) -> bool:
+    return safe_clean_target(path)

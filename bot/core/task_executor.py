@@ -10,6 +10,7 @@ from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from bot.config import RCLONE_DESTINATION
 from bot.core.progress import RcloneProgressReporter, TelegramUploadProgress
+from bot.core.stats import stats_tracker
 from bot.core.task_manager import Task, TaskStatus, task_manager
 from bot.utils.aria2 import aria2
 from bot.utils.cleanup import check_disk_space, safe_clean_target
@@ -194,6 +195,7 @@ class TaskExecutor:
 
             task.status = TaskStatus.COMPLETE
             elapsed = get_time_elapsed(start_time)
+            stats_tracker.record_task_completed()
 
             _cleanup_task_files(parts, "leech_complete")
             if len(parts) > 1:
@@ -344,9 +346,11 @@ class TaskExecutor:
                 keyboard = InlineKeyboardMarkup([
                     [InlineKeyboardButton("☁️ Cloud Link", url=link)]
                 ])
+            stats_tracker.record_task_completed()
             task_manager.remove_task(task_id)
             return TaskResult(success=True, message=msg, keyboard=keyboard)
 
+        stats_tracker.record_task_failed(f"Clone failed for {src_path}")
         task_manager.remove_task(task_id)
         return TaskResult(success=False, message=f"❌ Clone failed for: `{src_path}`")
 
@@ -375,9 +379,11 @@ class TaskExecutor:
 
             if dl.is_complete:
                 task.status = TaskStatus.UPLOADING
+                stats_tracker.record_task_completed()
                 return TaskResult(success=True, message="", task_id=task.task_id)
 
             if dl.has_failed:
+                stats_tracker.record_task_failed(dl.error_message if hasattr(dl, 'error_message') else "aria2 failed")
                 error_msg = dl.error_message if hasattr(dl, 'error_message') else "Unknown error"
                 try:
                     dl.remove(force=True, files=True)
@@ -428,6 +434,7 @@ class TaskExecutor:
                 keyboard = InlineKeyboardMarkup([
                     [InlineKeyboardButton("☁️ Cloud Link", url=link)]
                 ])
+            stats_tracker.record_task_completed()
             safe_clean_target(file_path)
             try:
                 download.remove(force=True, files=True)
@@ -436,6 +443,7 @@ class TaskExecutor:
             task_manager.remove_task(task.task_id)
             return TaskResult(success=True, message=msg, keyboard=keyboard)
 
+        stats_tracker.record_task_failed(f"Upload failed for {download.name}")
         return TaskResult(success=False, message=f"❌ Upload failed for: `{download.name}`")
 
     @staticmethod
@@ -473,8 +481,10 @@ class TaskExecutor:
                 keyboard = InlineKeyboardMarkup([
                     [InlineKeyboardButton("☁️ Cloud Link", url=link)]
                 ])
+            stats_tracker.record_task_completed()
             safe_clean_target(ytdl_task.file_path)
             task_manager.remove_task(tm_task.task_id)
             return TaskResult(success=True, message=msg, keyboard=keyboard)
 
+        stats_tracker.record_task_failed(f"Upload failed for {ytdl_task.name}")
         return TaskResult(success=False, message=f"❌ Upload failed for: `{ytdl_task.name}`")
