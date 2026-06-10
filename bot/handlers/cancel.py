@@ -44,7 +44,7 @@ async def cancel_all_cmd(client: Client, message: Message):
     user_id = message.from_user.id
     from bot.core.task_manager import task_manager
     user_tasks = task_manager.get_user_tasks(user_id)
-    
+
     if not user_tasks:
         await message.reply_text("❌ No active tasks found for you.")
         return
@@ -53,6 +53,18 @@ async def cancel_all_cmd(client: Client, message: Message):
     for t in user_tasks:
         if task_manager.cancel_task(t.task_id, user_id=user_id):
             count += 1
+
+    if aria2.api:
+        try:
+            aria2_downloads = aria2.api.get_downloads()
+            for dl in aria2_downloads:
+                try:
+                    dl.remove(force=True, files=True)
+                    count += 1
+                except Exception:
+                    pass
+        except Exception:
+            pass
 
     await message.reply_text(f"✅ Cancelled {count} task(s).")
 

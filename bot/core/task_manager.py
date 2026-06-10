@@ -8,6 +8,7 @@ from typing import Dict, List, Optional
 from bot.core.stats import stats_tracker
 from bot.database.models import Task as TaskModel
 from bot.database.session import SessionLocal, update_task_progress_fields
+from bot.utils.logger import log
 
 MAX_TASKS = int(os.getenv("MAX_TASKS", "50"))
 TASK_STALE_SECONDS = int(os.getenv("TASK_STALE_SECONDS", "86400"))
@@ -106,6 +107,24 @@ class TaskManager:
             ).update({"status": "pending", "progress": "0%"}, synchronize_session=False)
             db.commit()
 
+            stale_gids: list[str] = []
+            for task_id, task in list(self.tasks.items()):
+                if task.is_aria2 and task.gid:
+                    from bot.utils.aria2 import aria2
+                    if aria2.api:
+                        dl = aria2.get_download(task.gid)
+                        if dl and (dl.is_complete or dl.has_failed):
+                            stale_gids.append(task_id)
+                            self.tasks.pop(task_id, None)
+                            db.query(TaskModel).filter(TaskModel.task_id == task_id).delete()
+                            try:
+                                dl.remove(force=True, files=True)
+                            except Exception:
+                                pass
+            if stale_gids:
+                db.commit()
+                log.info(f"Cleaned up {len(stale_gids)} stale aria2 tasks on startup")
+
             stale_cutoff = now - TASK_STALE_SECONDS
             stale = db.query(TaskModel).filter(
                 TaskModel.status.in_(["pending"]),
@@ -188,8 +207,12 @@ class TaskManager:
                 downloads = aria2.api.get_downloads()
                 for dl in downloads:
                     task = self.tasks.get(dl.gid)
-                    if task and task.status not in (TaskStatus.DOWNLOADING, TaskStatus.PENDING):
-                        continue
+                    if task:
+                        if task.status not in (TaskStatus.DOWNLOADING, TaskStatus.PENDING):
+                            continue
+                    else:
+                        if hasattr(dl, 'is_complete') and dl.is_complete:
+                            continue
                     has_tasks = True
                     text += format_aria2_status(dl) + "\n\n"
                     aria2_gids.append(dl.gid)
@@ -236,7 +259,6 @@ class TaskManager:
         self.status_messages[chat_id] = (msg, user_id or chat_id, text)
 
     async def _status_updater_loop(self):
-        from bot.utils.logger import log
         log.info("Starting global status updater loop")
         consecutive_errors = 0
         while True:
