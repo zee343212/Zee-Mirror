@@ -32,6 +32,8 @@ class MirrorBot(Client):
         try:
             from alembic.command import upgrade as alembic_upgrade, stamp as alembic_stamp
             from alembic.config import Config as AlembicConfig
+            from bot.database.session import engine
+            from bot.database.models import Base
             alembic_cfg = AlembicConfig("alembic.ini")
             try:
                 alembic_upgrade(alembic_cfg, "head")
@@ -40,7 +42,6 @@ class MirrorBot(Client):
                 if "Can't locate revision" in err_str and "identified by" in err_str:
                     log.warning(f"Stale alembic_version entry detected, resetting: {e}")
                     from sqlalchemy import text as sa_text
-                    from bot.database.session import engine
                     with engine.connect() as conn:
                         conn.execute(sa_text("DROP TABLE IF EXISTS alembic_version"))
                         conn.commit()
@@ -48,6 +49,18 @@ class MirrorBot(Client):
                     alembic_upgrade(alembic_cfg, "head")
                 else:
                     raise
+            from sqlalchemy import inspect
+            inspector = inspect(engine)
+            try:
+                columns = [col['name'] for col in inspector.get_columns('tasks')]
+                if 'task_id' not in columns:
+                    log.warning("Tasks table schema outdated. Recreating...")
+                    from bot.database.models import Task as TaskModel
+                    TaskModel.__table__.drop(engine)
+                    Base.metadata.create_all(engine)
+                    log.info("Tasks table recreated with new schema.")
+            except Exception:
+                Base.metadata.create_all(engine)
             log.info("Database migrations up to date.")
         except Exception as e:
             log.warning(f"Migration error: {e}")
