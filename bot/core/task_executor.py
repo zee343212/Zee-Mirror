@@ -70,7 +70,7 @@ class TaskResult:
 class TaskExecutor:
 
     @staticmethod
-    async def mirror(url: str, user_id: int, chat_id: int, client, options: dict | None = None) -> TaskResult:
+    async def mirror(url: str, user_id: int, chat_id: int, client, options: dict | None = None, added_msg=None) -> TaskResult:
         async with task_manager.semaphore:
             options = options or {}
             do_zip = options.pop("zip", False)
@@ -93,12 +93,19 @@ class TaskExecutor:
             if task_manager.add_task(task) is None:
                 return TaskResult(success=False, message="❌ Task queue is full. Try again later.")
             await task_manager.send_or_update_status_message(client, chat_id)
+            if added_msg:
+                try:
+                    await added_msg.delete()
+                except Exception:
+                    pass
 
         start_time = time.time()
         result = await TaskExecutor._poll_aria2_download(task, download, client, chat_id, start_time)
 
         if result.success:
             download = aria2.get_download(task.task_id) or download
+            if hasattr(download, 'files') and len(download.files) == 1 and download.files[0].path:
+                download.name = os.path.basename(download.files[0].path)
             task.name = download.name
 
         if result.success and (do_zip or do_unzip):
@@ -122,6 +129,7 @@ class TaskExecutor:
                     download.name = os.path.basename(file_path)
 
         if result.success:
+            await task_manager.update_task_progress(task.task_id, f"**⏳ Waiting to upload:** `{task.name}`\n\n/cancel {task.task_id}")
             async with task_manager.upload_semaphore:
                 upload_result = await TaskExecutor._upload_to_rclone(task, download, client, chat_id, start_time)
             return upload_result
@@ -130,7 +138,7 @@ class TaskExecutor:
             return result
 
     @staticmethod
-    async def leech(url: str, user_id: int, chat_id: int, client) -> TaskResult:
+    async def leech(url: str, user_id: int, chat_id: int, client, added_msg=None) -> TaskResult:
         async with task_manager.semaphore:
             download = aria2.add_download(url)
             if not download:
@@ -149,6 +157,11 @@ class TaskExecutor:
             if task_manager.add_task(task) is None:
                 return TaskResult(success=False, message="❌ Task queue is full. Try again later.")
             await task_manager.send_or_update_status_message(client, chat_id)
+            if added_msg:
+                try:
+                    await added_msg.delete()
+                except Exception:
+                    pass
 
         start_time = time.time()
         result = await TaskExecutor._poll_aria2_download(task, download, client, chat_id, start_time)
@@ -157,6 +170,8 @@ class TaskExecutor:
             return result
 
         download = aria2.get_download(task.task_id) or download
+        if hasattr(download, 'files') and len(download.files) == 1 and download.files[0].path:
+            download.name = os.path.basename(download.files[0].path)
         task.name = download.name
         file_path = os.path.join(download.dir, download.name)
         if not await _ensure_disk_space(file_path):
@@ -170,6 +185,7 @@ class TaskExecutor:
         uploaded_parts = 0
 
         try:
+            await task_manager.update_task_progress(task.task_id, f"**⏳ Waiting to upload:** `{task.name}`\n\n/cancel {task.task_id}")
             async with task_manager.upload_semaphore:
                 for part in parts:
                     if task.cancel_event.is_set():
@@ -228,7 +244,7 @@ class TaskExecutor:
             return TaskResult(success=False, message=f"❌ Leech failed: `{e}`")
 
     @staticmethod
-    async def ytdl(url: str, user_id: int, chat_id: int, client) -> TaskResult:
+    async def ytdl(url: str, user_id: int, chat_id: int, client, added_msg=None) -> TaskResult:
         async with task_manager.semaphore:
             ytdl_task = YtDlpTask(url)
             task_id = str(uuid.uuid4())
@@ -246,6 +262,11 @@ class TaskExecutor:
             if task_manager.add_task(tm_task) is None:
                 return TaskResult(success=False, message="❌ Task queue is full. Try again later.")
             await task_manager.send_or_update_status_message(client, chat_id)
+            if added_msg:
+                try:
+                    await added_msg.delete()
+                except Exception:
+                    pass
 
         loop = asyncio.get_event_loop()
         loop.run_in_executor(_ytdl_executor, extract_and_download, ytdl_task)
@@ -270,6 +291,7 @@ class TaskExecutor:
                     _cleanup_task_files([ytdl_task.file_path], "ytdl_disk_full")
                     task_manager.remove_task(task_id)
                     return TaskResult(success=False, message="❌ Insufficient disk space for yt-dlp upload")
+                await task_manager.update_task_progress(task_id, f"**⏳ Waiting to upload:** `{ytdl_task.name}`\n\n/cancel {task_id}")
                 async with task_manager.upload_semaphore:
                     upload_result = await TaskExecutor._upload_ytdl_file(
                         tm_task, ytdl_task, client, chat_id, start_time,
@@ -290,7 +312,7 @@ class TaskExecutor:
             await task_manager.update_task_progress(task_id, text)
 
     @staticmethod
-    async def clone(src_path: str, user_id: int, chat_id: int, client) -> TaskResult:
+    async def clone(src_path: str, user_id: int, chat_id: int, client, added_msg=None) -> TaskResult:
         async with task_manager.semaphore:
             from bot.handlers.clone import extract_gdrive_id, get_gdrive_name
             name = os.path.basename(src_path) or "Cloned_Folder"
@@ -318,6 +340,11 @@ class TaskExecutor:
             if task_manager.add_task(tm_task) is None:
                 return TaskResult(success=False, message="❌ Task queue is full. Try again later.")
             await task_manager.send_or_update_status_message(client, chat_id)
+            if added_msg:
+                try:
+                    await added_msg.delete()
+                except Exception:
+                    pass
 
         upload_start_time = time.time()
         reporter = RcloneProgressReporter(tm_task, task_manager, name, upload_start_time)
@@ -409,21 +436,26 @@ class TaskExecutor:
         file_path = os.path.join(download.dir, download.name)
         upload_start_time = time.time()
 
-        if not await _ensure_disk_space(file_path):
+        try:
+            if not await _ensure_disk_space(file_path):
+                task_manager.remove_task(task.task_id)
+                return TaskResult(success=False, message=f"❌ Insufficient disk space for upload of `{download.name}`")
+
+            reporter = RcloneProgressReporter(task, task_manager, download.name, upload_start_time)
+
+            def on_process(proc):
+                task_manager.register_process(task.task_id, proc)
+
+            success = await rclone.upload(
+                file_path, RCLONE_DESTINATION,
+                progress_callback=reporter,
+                cancel_event=task.cancel_event,
+                on_process_started=on_process,
+            )
+        except Exception as e:
+            log.error(f"Upload exception for {task.task_id}: {e}", exc_info=True)
             task_manager.remove_task(task.task_id)
-            return TaskResult(success=False, message=f"❌ Insufficient disk space for upload of `{download.name}`")
-
-        reporter = RcloneProgressReporter(task, task_manager, download.name, upload_start_time)
-
-        def on_process(proc):
-            task_manager.register_process(task.task_id, proc)
-
-        success = await rclone.upload(
-            file_path, RCLONE_DESTINATION,
-            progress_callback=reporter,
-            cancel_event=task.cancel_event,
-            on_process_started=on_process,
-        )
+            return TaskResult(success=False, message=f"❌ Upload error: {e}")
 
         if task.cancel_event.is_set():
             task_manager.remove_task(task.task_id)

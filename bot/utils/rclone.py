@@ -63,9 +63,10 @@ class RcloneWrapper:
             if on_process_started:
                 on_process_started(process)
 
+            _digits = r"[\d.]+(?:\s*[A-Za-z]+)?"
             stats_pattern = re.compile(
-                r"([\d.]+[A-Za-z]+)\s*/\s*([\d.]+[A-Za-z]+),\s*"
-                r"([\d.]+)%,\s*([\d.]+[A-Za-z]+/s),\s*ETA\s*(.+)"
+                rf"({_digits})\s*/\s*({_digits}),\s*"
+                rf"([\d.]+)%,\s*({_digits}/s),\s*ETA\s*(.+)"
             )
             pending = {process}
 
@@ -91,6 +92,9 @@ class RcloneWrapper:
                     speed = match.group(4)
                     eta = match.group(5)
                     asyncio.create_task(progress_callback(percentage, speed, uploaded, total, eta))
+                    await asyncio.sleep(0)
+                elif decoded_line:
+                    log.debug(f"rclone (unmatched): {decoded_line}")
 
             try:
                 await asyncio.wait_for(process.wait(), timeout=timeout)
